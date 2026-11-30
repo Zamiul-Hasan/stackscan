@@ -1,0 +1,658 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Stackscan PDF</title>
+<meta name="description" content="Scan documents with your camera and turn multiple images into one clean PDF.">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#EDF0F6" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0D111D" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Stackscan">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<link rel="icon" type="image/png" sizes="32x32" href="icons/icon-32.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@500&display=swap">
+<style>
+/* Layout: app shell with four views (sign-in, library, document, profile), overlays for editor and sheets. */
+:root{
+  --bg:#EDF0F6; --surface:#FFFFFF; --ink:#131A2F; --muted:#5A6382; --line:#D3D8E5;
+  --accent:#2340D6; --accent-ink:#FFFFFF; --accent-soft:#E3E8FD; --hi:#FFD43B; --danger:#C3303A; --ok:#1E8A55;
+  --stage:#0F1320; --stage-ink:#E9ECF5; --stage-line:#2A3150;
+  --f-display:"Bricolage Grotesque", "Segoe UI", system-ui, sans-serif;
+  --f-body:"Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --f-mono:"JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+  --shadow:0 1px 2px rgba(19,26,47,.08), 0 6px 18px rgba(19,26,47,.08);
+  padding-top:env(safe-area-inset-top, 0px);padding-bottom:env(safe-area-inset-bottom, 0px);
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --bg:#0D111D; --surface:#171D30; --ink:#E7EAF4; --muted:#949BB6; --line:#2A3149;
+  --accent:#7088FF; --accent-ink:#0A0E1A; --accent-soft:#1F2850; --hi:#FFD43B; --danger:#FF6E76; --ok:#4CD38E;
+  --shadow:0 1px 2px rgba(0,0,0,.3), 0 8px 22px rgba(0,0,0,.35); color-scheme:dark }}
+:root[data-theme="dark"]{
+  --bg:#0D111D; --surface:#171D30; --ink:#E7EAF4; --muted:#949BB6; --line:#2A3149;
+  --accent:#7088FF; --accent-ink:#0A0E1A; --accent-soft:#1F2850; --hi:#FFD43B; --danger:#FF6E76; --ok:#4CD38E;
+  --shadow:0 1px 2px rgba(0,0,0,.3), 0 8px 22px rgba(0,0,0,.35); color-scheme:dark }
+
+html,body{margin:0}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+img{max-width:100%}
+body{background:var(--bg);color:var(--ink);font-family:var(--f-body);font-size:15px;line-height:1.45;-webkit-tap-highlight-color:transparent}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.wrap{max-width:1120px;margin:0 auto;padding-left:max(16px, env(safe-area-inset-left, 0px));padding-right:max(16px, env(safe-area-inset-right, 0px))}
+.narrow{max-width:680px}
+
+body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top, 0px);z-index:10;background:var(--bg)}
+.top{position:sticky;top:env(safe-area-inset-top, 0px);z-index:5;background:color-mix(in srgb, var(--bg) 88%, transparent);backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
+.bar{display:flex;align-items:center;gap:10px;padding-block:10px;min-height:60px}
+.brand{display:flex;align-items:center;gap:10px;min-width:0;flex:1}
+.mark{width:32px;height:32px;flex:none}
+.brand h1{font-family:var(--f-display);font-weight:800;font-size:21px;letter-spacing:-.02em;margin:0;line-height:1}
+.bar-title{flex:1;min-width:0;display:flex;flex-direction:column;align-items:flex-start;gap:2px;border:0;background:none;padding:4px 6px;border-radius:8px;text-align:left}
+.bar-title b{font-family:var(--f-display);font-size:19px;font-weight:800;letter-spacing:-.01em;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bar-title small, .mono-sm{font-family:var(--f-mono);font-size:11px;color:var(--muted);letter-spacing:.04em}
+button.bar-title:hover{background:var(--accent-soft)}
+
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;border:1px solid var(--line);background:var(--surface);border-radius:10px;padding:10px 14px;font-weight:600;font-size:14px;white-space:nowrap;text-decoration:none}
+.btn svg{width:18px;height:18px;flex:none}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+.btn.danger{color:var(--danger)}
+.btn.danger.solid{background:var(--danger);border-color:var(--danger);color:#fff}
+.btn.ghost{background:transparent}
+.btn.block{width:100%;padding:13px}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.icon-btn{display:inline-grid;place-items:center;width:38px;height:38px;flex:none;border-radius:10px;border:1px solid transparent;background:transparent;color:var(--muted)}
+.icon-btn:hover{border-color:var(--line);color:var(--ink)}
+.icon-btn svg{width:19px;height:19px}
+.icon-btn.sm{width:32px;height:32px}
+.icon-btn.sm svg{width:17px;height:17px}
+.link{border:0;background:none;padding:0;color:var(--accent);font-weight:600;text-decoration:underline;text-underline-offset:3px}
+
+.avatar{display:inline-grid;place-items:center;flex:none;width:38px;height:38px;border-radius:50%;background:var(--accent-soft);color:var(--accent);font-weight:700;font-size:14px;overflow:hidden;border:0;padding:0}
+.avatar img{width:100%;height:100%;object-fit:cover}
+.avatar.lg{width:84px;height:84px;font-size:30px;font-family:var(--f-display)}
+.avatar.md{width:46px;height:46px;font-size:17px}
+
+/* forms */
+.field{display:flex;flex-direction:column;gap:7px;margin-bottom:14px}
+.field > label, .field > span, .label{font-size:11.5px;font-weight:600;letter-spacing:.07em;text-transform:uppercase;color:var(--muted)}
+.input{width:100%;border:1px solid var(--line);background:var(--bg);border-radius:10px;padding:11px 12px;outline:none}
+.input:focus{border-color:var(--accent)}
+textarea.input{resize:vertical;min-height:180px;line-height:1.5}
+.check{display:flex;align-items:center;gap:9px;font-size:14px;cursor:pointer}
+.check input{accent-color:var(--accent);width:17px;height:17px}
+.form-err{color:var(--danger);font-size:13.5px;margin:0 0 12px}
+.form-ok{color:var(--ok);font-size:13.5px;margin:0 0 12px}
+.help{font-size:13px;color:var(--muted);margin:4px 0 0}
+
+/* auth */
+.auth{min-height:100vh;min-height:100dvh;display:grid;place-items:center;padding-block:28px}
+.auth-wrap{width:min(420px,100%);display:flex;flex-direction:column;gap:18px}
+.auth-brand{display:flex;flex-direction:column;align-items:center;text-align:center;gap:10px}
+.auth-brand .mark{width:60px;height:60px}
+.auth-brand h1{font-family:var(--f-display);font-weight:800;font-size:34px;letter-spacing:-.03em;margin:0;line-height:1}
+.auth-brand p{margin:0;color:var(--muted);text-wrap:balance}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:22px;box-shadow:var(--shadow)}
+.card h2{font-family:var(--f-display);font-weight:800;font-size:22px;letter-spacing:-.02em;margin:0 0 4px;text-wrap:balance}
+.card .sub{color:var(--muted);font-size:14px;margin:0 0 18px}
+.acct-list{display:flex;flex-direction:column;gap:8px;margin-bottom:16px}
+.acct{display:flex;align-items:center;gap:12px;width:100%;border:1px solid var(--line);background:var(--bg);border-radius:12px;padding:10px 12px;text-align:left}
+.acct:hover{border-color:var(--accent)}
+.acct .who{min-width:0;flex:1}
+.acct .who b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.acct .who small{color:var(--muted);font-size:12.5px}
+.auth-user{display:flex;flex-direction:column;align-items:center;gap:8px;margin-bottom:16px;text-align:center}
+.auth-user b{font-size:17px}
+.auth-links{display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-top:14px;font-size:14px}
+.auth-note{text-align:center;font-size:12.5px;color:var(--muted);margin:0}
+.or{display:flex;align-items:center;gap:10px;color:var(--muted);font-size:12px;margin:12px 0}
+.or::before,.or::after{content:"";flex:1;height:1px;background:var(--line)}
+.code{font-family:var(--f-mono);font-size:22px;letter-spacing:.08em;text-align:center;padding:16px;border-radius:12px;background:var(--accent-soft);color:var(--ink);user-select:all;margin-bottom:12px}
+
+/* library */
+.hello{padding-block:22px 4px}
+.hello h2{font-family:var(--f-display);font-weight:800;font-size:28px;letter-spacing:-.02em;margin:0;text-wrap:balance}
+.hello p{margin:4px 0 0;color:var(--muted);font-variant-numeric:tabular-nums}
+.lib-tools{display:flex;flex-wrap:wrap;gap:10px;padding-block:16px 4px}
+.search{flex:1 1 240px;display:flex;align-items:center;gap:8px;border:1px solid var(--line);background:var(--surface);border-radius:10px;padding:0 12px}
+.search svg{width:18px;height:18px;color:var(--muted);flex:none}
+.search input{flex:1;min-width:0;border:0;background:transparent;padding:10px 0;outline:none}
+.select{border:1px solid var(--line);background:var(--surface);border-radius:10px;padding:9px 10px;color:var(--ink)}
+.chip-btn{border:1px solid var(--line);background:var(--surface);border-radius:10px;padding:9px 12px;font-weight:600;font-size:14px;display:inline-flex;align-items:center;gap:6px}
+.chip-btn svg{width:16px;height:16px}
+.chip-btn[aria-pressed="true"]{background:var(--hi);border-color:var(--hi);color:#1A1600}
+.docs{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:18px;padding-block:16px 130px}
+@media (max-width:420px){.docs{grid-template-columns:1fr 1fr;gap:14px}}
+.doc-card{display:flex;flex-direction:column;gap:8px;min-width:0}
+.cover{position:relative;display:block;width:100%;padding:0;border:0;background:var(--surface);border-radius:8px;aspect-ratio:3/4;max-width:100%;overflow:hidden;box-shadow:var(--shadow)}
+.cover img{position:absolute;inset:8px;width:calc(100% - 16px);height:calc(100% - 16px);object-fit:contain}
+.cover .stack{position:absolute;right:8px;bottom:8px;font-family:var(--f-mono);font-size:11px;background:var(--hi);color:#1A1600;padding:2px 6px;border-radius:4px}
+.cover .ph{position:absolute;inset:0;display:grid;place-items:center;color:var(--muted)}
+.cover .ph svg{width:34px;height:34px}
+.badge{position:absolute;top:8px;left:8px;font-family:var(--f-mono);font-size:10px;letter-spacing:.08em;text-transform:uppercase;background:var(--ink);color:var(--bg);padding:2px 6px;border-radius:4px}
+.doc-meta{display:flex;align-items:flex-start;gap:2px}
+.doc-meta .t{flex:1;min-width:0}
+.doc-meta b{display:block;font-size:14px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.doc-meta small{color:var(--muted);font-size:12px;font-variant-numeric:tabular-nums}
+.star[aria-pressed="true"]{color:#E0A800}
+.star[aria-pressed="true"] svg{fill:currentColor}
+.empty{grid-column:1/-1;text-align:center;padding:48px 16px;color:var(--muted)}
+.empty h2{font-family:var(--f-display);color:var(--ink);font-size:22px;margin:0 0 6px;text-wrap:balance}
+.empty p{max-width:46ch;margin:0 auto}
+
+/* document */
+.tools{display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding-block:16px 6px}
+.opt{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--muted)}
+.opt select{border:1px solid var(--line);background:var(--surface);border-radius:8px;padding:6px 8px;color:var(--ink)}
+.switch{display:inline-flex;align-items:center;gap:8px;font-size:13px;color:var(--muted);cursor:pointer}
+.switch input{accent-color:var(--accent);width:16px;height:16px}
+.banner{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;margin:12px 0 0;padding:10px 14px;border-radius:10px;background:var(--accent-soft);font-size:13.5px}
+.banner b{font-weight:600}
+.hint{font-size:13px;color:var(--muted);margin:14px 0 0}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:18px;padding-block:14px 130px}
+@media (max-width:420px){.grid{grid-template-columns:1fr 1fr;gap:14px}}
+.card-p{position:relative;display:flex;flex-direction:column;gap:8px;min-width:0;user-select:none;-webkit-user-select:none}
+.thumb{position:relative;display:block;padding:0;border:0;background:var(--surface);border-radius:6px;aspect-ratio:3/4;max-width:100%;overflow:hidden;box-shadow:var(--shadow);cursor:grab}
+.thumb img{position:absolute;inset:8px;width:calc(100% - 16px);height:calc(100% - 16px);object-fit:contain;-webkit-user-drag:none}
+.meta{display:flex;align-items:center;gap:4px}
+.num{font-family:var(--f-mono);font-size:12px;font-variant-numeric:tabular-nums;background:var(--hi);color:#1A1600;padding:2px 6px;border-radius:4px}
+.ftag{font-size:12px;color:var(--muted);flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding-left:4px}
+.icon-btn.del:hover{color:var(--danger)}
+.ghost-drag{opacity:.35}
+.add-tile{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;aspect-ratio:3/4;max-width:100%;border:1.5px dashed var(--line);border-radius:6px;background:transparent;color:var(--muted);font-weight:600;font-size:13.5px}
+.add-tile svg{width:28px;height:28px}
+.add-tile:hover{border-color:var(--accent);color:var(--accent)}
+.loading{grid-column:1/-1;color:var(--muted);font-family:var(--f-mono);font-size:12px;letter-spacing:.06em;padding:30px 0;text-align:center}
+
+.dock{position:fixed;left:0;right:0;bottom:0;z-index:4;padding-bottom:calc(14px + env(safe-area-inset-bottom, 0px));padding-top:14px;background:linear-gradient(to top, var(--bg) 60%, transparent);pointer-events:none}
+.dock .wrap{display:flex;justify-content:center;gap:10px}
+.dock .btn{pointer-events:auto;box-shadow:var(--shadow);padding:13px 18px;border-radius:999px}
+.drop{position:fixed;inset:0;z-index:30;display:grid;place-items:center;background:color-mix(in srgb, var(--accent) 18%, transparent);border:3px dashed var(--accent);font-family:var(--f-display);font-size:24px;font-weight:800;color:var(--accent);pointer-events:none}
+
+/* profile */
+.p-head{display:flex;flex-direction:column;align-items:center;gap:10px;text-align:center;padding-block:26px 8px}
+.p-head .avatar-edit{position:relative;border:0;background:none;padding:0;border-radius:50%}
+.p-head .avatar-edit .cam{position:absolute;right:-2px;bottom:-2px;width:30px;height:30px;border-radius:50%;background:var(--accent);color:var(--accent-ink);display:grid;place-items:center;border:3px solid var(--bg)}
+.p-head .avatar-edit .cam svg{width:15px;height:15px}
+.p-head h2{font-family:var(--f-display);font-weight:800;font-size:26px;margin:0;letter-spacing:-.02em}
+.p-head p{margin:0;color:var(--muted);font-size:14px}
+.tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:18px 0 8px}
+.tile{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:12px;text-align:center;min-width:0}
+.tile b{display:block;font-family:var(--f-display);font-size:24px;font-weight:800;font-variant-numeric:tabular-nums;line-height:1.1}
+.tile small{color:var(--muted);font-size:12px}
+.sect{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:18px;margin-top:16px}
+.sect h3{font-family:var(--f-display);font-weight:800;font-size:18px;margin:0 0 4px;letter-spacing:-.01em}
+.sect > .help:first-of-type{margin:0 0 14px}
+.row-set{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 0;border-top:1px solid var(--line)}
+.sect h3 + .row-set{border-top:0}
+.row-set .lbl{min-width:0}
+.row-set .lbl b{display:block;font-weight:600;font-size:14.5px}
+.row-set .lbl small{color:var(--muted);font-size:12.5px}
+.btn-row{display:flex;flex-wrap:wrap;gap:10px}
+.sigpad{display:block;width:100%;aspect-ratio:3/1;max-width:100%;border:1.5px dashed var(--line);border-radius:10px;background:#FFFFFF;touch-action:none;cursor:crosshair}
+.sig-preview{background:#fff;border:1px solid var(--line);border-radius:10px;padding:10px;display:grid;place-items:center;min-height:70px;color:#5A6382;font-size:13px}
+.sig-preview img{max-height:80px}
+.toggle{position:relative;width:46px;height:28px;flex:none}
+.toggle input{position:absolute;inset:0;opacity:0;margin:0;cursor:pointer;z-index:1}
+.toggle span{position:absolute;inset:0;border-radius:999px;background:var(--line);transition:background .15s}
+.toggle span::after{content:"";position:absolute;top:3px;left:3px;width:22px;height:22px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.25);transition:transform .15s}
+.toggle input:checked + span{background:var(--accent)}
+.toggle input:checked + span::after{transform:translateX(18px)}
+.toggle input:focus-visible + span{outline:2px solid var(--accent);outline-offset:2px}
+.foot-note{color:var(--muted);font-size:12.5px;text-align:center;padding-block:22px 40px}
+
+/* editor */
+.editor{position:fixed;inset:0;z-index:20;display:flex;flex-direction:column;background:var(--stage);color:var(--stage-ink);padding-top:env(safe-area-inset-top, 0px);padding-bottom:env(safe-area-inset-bottom, 0px);padding-left:env(safe-area-inset-left, 0px);padding-right:env(safe-area-inset-right, 0px)}
+.ed-head{display:flex;align-items:center;gap:10px;padding:10px 14px;border-bottom:1px solid var(--stage-line)}
+.ed-head .title{flex:1;text-align:center;font-family:var(--f-mono);font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:#9AA3C4}
+.ed-head .title b{color:var(--stage-ink);font-weight:500}
+.ed-btn{border:1px solid var(--stage-line);background:transparent;color:var(--stage-ink);border-radius:10px;padding:9px 14px;font-weight:600;font-size:14px;display:inline-flex;align-items:center;gap:7px}
+.ed-btn svg{width:18px;height:18px}
+.ed-btn.go{background:#FFD43B;border-color:#FFD43B;color:#1A1600}
+.stage{position:relative;flex:1;min-height:0;display:grid;place-items:center;overflow:hidden;touch-action:none}
+.frame{position:relative}
+.frame canvas{display:block;width:100%;height:100%}
+.frame svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+#edPreview{display:block;box-shadow:0 10px 40px rgba(0,0,0,.5)}
+.loupe{position:absolute;width:116px;height:116px;border-radius:50%;border:3px solid #FFD43B;box-shadow:0 6px 20px rgba(0,0,0,.5);pointer-events:none;top:14px;background:#000}
+.busy{position:absolute;inset:0;display:grid;place-items:center;background:rgba(15,19,32,.5);font-family:var(--f-mono);font-size:12px;letter-spacing:.06em}
+.ed-foot{border-top:1px solid var(--stage-line);padding:12px 14px;display:flex;flex-direction:column;gap:12px}
+.row{display:flex;flex-wrap:wrap;gap:8px;justify-content:center}
+.chips{display:flex;gap:8px;overflow-x:auto;justify-content:center;padding-bottom:2px}
+.chip{flex:none;display:flex;flex-direction:column;align-items:center;gap:6px;border:0;background:none;color:#9AA3C4;font-size:12px;font-weight:600;padding:0}
+.chip canvas{width:58px;height:74px;border-radius:6px;border:2px solid transparent;background:#222842}
+.chip[aria-pressed="true"]{color:#FFD43B}
+.chip[aria-pressed="true"] canvas{border-color:#FFD43B}
+
+/* sheets & dialogs */
+.sheet{position:fixed;inset:0;z-index:25;display:flex;align-items:flex-end;justify-content:center;background:rgba(8,10,20,.45)}
+.panel{width:100%;max-width:540px;max-height:92%;overflow:auto;background:var(--surface);border-radius:18px 18px 0 0;padding:20px max(18px, env(safe-area-inset-right, 0px)) calc(20px + env(safe-area-inset-bottom, 0px)) max(18px, env(safe-area-inset-left, 0px));box-shadow:0 -10px 40px rgba(0,0,0,.25)}
+@media (min-width:700px){.sheet{align-items:center}.panel{border-radius:18px}}
+.panel h2{font-family:var(--f-display);font-weight:800;font-size:24px;letter-spacing:-.02em;margin:0 0 4px}
+.panel .sub{color:var(--muted);font-size:13.5px;margin:0 0 16px;font-variant-numeric:tabular-nums}
+.namebox{display:flex;align-items:center;border:1px solid var(--line);border-radius:10px;background:var(--bg);overflow:hidden}
+.namebox input{flex:1;min-width:0;border:0;background:transparent;padding:11px 12px;outline:none}
+.namebox span{padding:0 12px;font-family:var(--f-mono);font-size:13px;color:var(--muted)}
+.seg{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;border:1px solid var(--line);border-radius:10px;padding:3px;background:var(--bg);gap:3px}
+.seg input{position:absolute;opacity:0;pointer-events:none}
+.seg label{text-align:center;padding:8px 4px;border-radius:7px;font-size:13.5px;font-weight:600;color:var(--muted);cursor:pointer}
+.seg label small{display:block;font-family:var(--f-mono);font-size:10.5px;font-weight:500;opacity:.8}
+.seg input:checked + label{background:var(--surface);color:var(--ink);box-shadow:var(--shadow)}
+.seg input:focus-visible + label{outline:2px solid var(--accent)}
+.seg.off{opacity:.45;pointer-events:none}
+details.more{border:1px solid var(--line);border-radius:12px;padding:4px 14px;margin-bottom:16px}
+details.more summary{cursor:pointer;font-weight:600;padding:10px 0;list-style:none;display:flex;justify-content:space-between}
+details.more summary::-webkit-details-marker{display:none}
+details.more summary::after{content:"+";color:var(--muted);font-size:18px;line-height:1}
+details.more[open] summary::after{content:"–"}
+.panel .actions{display:flex;gap:10px;margin-top:6px;flex-wrap:wrap}
+.panel .actions .btn{flex:1}
+.status{min-height:20px;font-size:13px;color:var(--muted);margin-top:12px}
+.status.err{color:var(--danger)}
+.progress{height:6px;border-radius:999px;background:var(--line);overflow:hidden;margin:10px 0}
+.progress i{display:block;height:100%;width:0;background:var(--accent);transition:width .2s}
+.menu-list{display:flex;flex-direction:column;margin:8px -8px 0}
+.menu-list button{display:flex;align-items:center;gap:12px;border:0;background:none;padding:13px 10px;border-radius:10px;text-align:left;font-size:15px;font-weight:500}
+.menu-list button:hover{background:var(--accent-soft)}
+.menu-list button svg{width:20px;height:20px;color:var(--muted)}
+.menu-list button.danger, .menu-list button.danger svg{color:var(--danger)}
+.modal .panel{max-width:420px}
+.toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(84px + env(safe-area-inset-bottom, 0px));z-index:60;background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:10px;font-size:13.5px;max-width:calc(100% - 32px);box-shadow:var(--shadow)}
+.install-hint{position:fixed;left:50%;transform:translateX(-50%);top:calc(70px + env(safe-area-inset-top, 0px));z-index:30;width:min(420px, calc(100% - 32px));background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:14px 16px;box-shadow:var(--shadow);font-size:14px}
+.install-hint p{margin:0 0 10px}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-mark" viewBox="0 0 34 34"><rect x="8" y="3" width="20" height="25" rx="2" fill="var(--accent)" opacity=".35"/><rect x="5" y="6" width="20" height="25" rx="2" fill="var(--accent)"/><rect x="2" y="16" width="26" height="3" rx="1.5" fill="var(--hi)"/></symbol>
+  <symbol id="i-back" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 6l-6 6 6 6"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0-4-4m4 4 4-4M5 21h14"/></symbol>
+  <symbol id="i-cam" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></symbol>
+  <symbol id="i-imgs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="15" height="14" rx="2"/><path d="M7 2h12a2 2 0 0 1 2 2v12"/><path d="m3 16 4-4 4 4 3-3 4 4"/></symbol>
+  <symbol id="i-text" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7V4h16v3M9 20h6M12 4v16"/></symbol>
+  <symbol id="i-dots" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></symbol>
+  <symbol id="i-star" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2L12 17.3 6.4 20.2l1.1-6.2L3 9.6l6.2-.9z"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></symbol>
+  <symbol id="i-rot" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 4v5h-5"/><path d="M19.4 15a8 8 0 1 1-1.9-8.3L20 9"/></symbol>
+  <symbol id="i-rotl" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4v5h5"/><path d="M4.6 15a8 8 0 1 0 1.9-8.3L4 9"/></symbol>
+  <symbol id="i-del" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-share" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 13.5 6.8 4M15.4 6.5l-6.8 4"/></symbol>
+  <symbol id="i-pen" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19 9l-4-4L4 16z"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/></symbol>
+  <symbol id="i-pdf" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H6v18h12V7z"/><path d="M14 3v4h4"/></symbol>
+  <symbol id="i-phone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="2" width="12" height="20" rx="2"/><path d="M12 7v7m0 0-3-3m3 3 3-3"/></symbol>
+  <symbol id="i-finger" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M7 11a5 5 0 0 1 10 0v2M12 11v4a8 8 0 0 1-1.5 4.5M8.5 15a12 12 0 0 1-.8 4M15.5 15.5c0 1.5-.3 3-.8 4.2M4.5 15a14 14 0 0 0 .3-4 7.2 7.2 0 0 1 12.7-4.6"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></symbol>
+</svg>
+
+<!-- ===== Sign in / sign up ===== -->
+<section class="view auth wrap" id="authView" hidden>
+  <div class="auth-wrap">
+    <div class="auth-brand">
+      <svg class="mark" aria-hidden="true"><use href="#i-mark"/></svg>
+      <h1>Stackscan</h1>
+      <p>Scan documents, clean them up and share them as PDF.</p>
+    </div>
+    <div class="card" id="authCard"></div>
+    <p class="auth-note">Your account and documents are stored only on this device.</p>
+  </div>
+</section>
+
+<!-- ===== Library ===== -->
+<section class="view" id="libraryView" hidden>
+  <header class="top">
+    <div class="wrap bar">
+      <div class="brand"><svg class="mark" aria-hidden="true"><use href="#i-mark"/></svg><h1>Stackscan</h1></div>
+      <button class="btn" id="installBtn" hidden><svg><use href="#i-phone"/></svg>Install</button>
+      <button class="avatar" id="avatarBtn" aria-label="Open your profile"></button>
+    </div>
+  </header>
+  <main class="wrap">
+    <div class="hello"><h2 id="helloName"></h2><p id="helloStats"></p></div>
+    <div class="lib-tools">
+      <label class="search" for="search"><svg aria-hidden="true"><use href="#i-search"/></svg><input id="search" type="search" placeholder="Search names and scanned text" autocomplete="off"></label>
+      <select class="select" id="sort" aria-label="Sort documents">
+        <option value="recent">Recent</option>
+        <option value="name">Name A–Z</option>
+        <option value="oldest">Oldest</option>
+      </select>
+      <button class="chip-btn" id="starFilter" aria-pressed="false"><svg><use href="#i-star"/></svg>Starred</button>
+    </div>
+    <div class="docs" id="docs"></div>
+  </main>
+</section>
+
+<!-- ===== Document ===== -->
+<section class="view" id="docView" hidden>
+  <header class="top">
+    <div class="wrap bar">
+      <button class="icon-btn" id="docBack" aria-label="Back to documents"><svg><use href="#i-back"/></svg></button>
+      <button class="bar-title" id="docTitle" aria-label="Rename document"><b id="docName"></b><small id="count"></small></button>
+      <button class="icon-btn" id="ocrBtn" aria-label="Extract text"><svg><use href="#i-text"/></svg></button>
+      <button class="icon-btn" id="docMore" aria-label="More options"><svg><use href="#i-dots"/></svg></button>
+      <button class="btn primary" id="openExport" disabled><svg><use href="#i-down"/></svg>PDF</button>
+    </div>
+  </header>
+  <main class="wrap">
+    <div class="tools">
+      <label class="opt" for="defFilter">New pages
+        <select id="defFilter">
+          <option value="magic">Magic color</option>
+          <option value="original">Original</option>
+          <option value="gray">Grayscale</option>
+          <option value="bw">Black &amp; white</option>
+        </select>
+      </label>
+      <label class="switch" for="autoCrop"><input type="checkbox" id="autoCrop" checked> Auto-crop edges</label>
+    </div>
+    <div class="banner" id="sampleBanner" hidden>
+      <span><b>This is a sample document.</b> Tap a page to try cropping and filters, then make your own scan.</span>
+    </div>
+    <p class="hint">Tap a page to crop and enhance. Press and drag a page to change the order.</p>
+    <div class="grid" id="grid" aria-live="polite"></div>
+  </main>
+</section>
+
+<!-- ===== Profile ===== -->
+<section class="view" id="profileView" hidden>
+  <header class="top">
+    <div class="wrap bar">
+      <button class="icon-btn" id="profBack" aria-label="Back to documents"><svg><use href="#i-back"/></svg></button>
+      <div class="bar-title"><b>Profile</b><small>ACCOUNT &amp; SETTINGS</small></div>
+    </div>
+  </header>
+  <main class="wrap narrow">
+    <div class="p-head">
+      <button class="avatar-edit" id="avatarEdit" aria-label="Change profile photo">
+        <span class="avatar lg" id="profAvatar"></span>
+        <span class="cam"><svg><use href="#i-cam"/></svg></span>
+      </button>
+      <h2 id="profName"></h2>
+      <p id="profSince"></p>
+    </div>
+    <div class="tiles">
+      <div class="tile"><b id="stDocs">0</b><small>Documents</small></div>
+      <div class="tile"><b id="stPages">0</b><small>Pages</small></div>
+      <div class="tile"><b id="stSpace">–</b><small>Space used</small></div>
+    </div>
+
+    <div class="sect">
+      <h3>Your details</h3>
+      <p class="help">Shown on your profile and used as the author of your PDFs.</p>
+      <form id="detailsForm">
+        <div class="field"><label for="pfName">Name</label><input class="input" id="pfName" required maxlength="60" autocomplete="name"></div>
+        <div class="field"><label for="pfEmail">Email (optional)</label><input class="input" id="pfEmail" type="email" maxlength="120" autocomplete="email"></div>
+        <p class="form-ok" id="detailsMsg" hidden>Saved.</p>
+        <button class="btn primary" type="submit">Save details</button>
+      </form>
+    </div>
+
+    <div class="sect">
+      <h3>Signature</h3>
+      <p class="help">Draw it once, then add it to any PDF when you export.</p>
+      <div id="sigView">
+        <div class="sig-preview" id="sigPreview"></div>
+        <div class="btn-row" style="margin-top:12px"><button class="btn" id="sigRedo"><svg><use href="#i-pen"/></svg>Draw signature</button><button class="btn danger" id="sigRemove">Remove</button></div>
+      </div>
+      <div id="sigDraw" hidden>
+        <canvas class="sigpad" id="sigPad" width="900" height="300" aria-label="Signature pad"></canvas>
+        <div class="btn-row" style="margin-top:12px"><button class="btn" id="sigClear">Clear</button><button class="btn" id="sigCancel">Cancel</button><button class="btn primary" id="sigSave">Save signature</button></div>
+      </div>
+    </div>
+
+    <div class="sect">
+      <h3>Scan &amp; PDF defaults</h3>
+      <div class="row-set"><div class="lbl"><b>Filter for new pages</b><small>Applied when you add photos</small></div>
+        <select class="select" id="setFilter"><option value="magic">Magic color</option><option value="original">Original</option><option value="gray">Grayscale</option><option value="bw">Black &amp; white</option></select></div>
+      <div class="row-set"><div class="lbl"><b>Auto-crop edges</b><small>Find the page in each photo</small></div>
+        <label class="toggle"><input type="checkbox" id="setAutocrop" aria-label="Auto-crop edges"><span></span></label></div>
+      <div class="row-set"><div class="lbl"><b>Page size</b></div>
+        <select class="select" id="setSize"><option value="a4">A4</option><option value="letter">Letter</option><option value="legal">Legal</option><option value="fit">Fit image</option></select></div>
+      <div class="row-set"><div class="lbl"><b>PDF quality</b></div>
+        <select class="select" id="setQuality"><option value="high">High</option><option value="medium">Balanced</option><option value="small">Compact</option></select></div>
+      <div class="row-set"><div class="lbl"><b>Page numbers</b><small>Add “2 / 5” at the bottom of each page</small></div>
+        <label class="toggle"><input type="checkbox" id="setPageNums" aria-label="Page numbers"><span></span></label></div>
+    </div>
+
+    <div class="sect">
+      <h3>Appearance</h3>
+      <div class="field" style="margin:10px 0 0">
+        <div class="seg">
+          <input type="radio" name="theme" id="th-system" value="system"><label for="th-system">System</label>
+          <input type="radio" name="theme" id="th-light" value="light"><label for="th-light">Light</label>
+          <input type="radio" name="theme" id="th-dark" value="dark"><label for="th-dark">Dark</label>
+        </div>
+      </div>
+    </div>
+
+    <div class="sect">
+      <h3>Security</h3>
+      <div class="row-set" id="bioRow" hidden><div class="lbl"><b>Fingerprint / face unlock</b><small>Sign in with your device’s screen lock</small></div>
+        <label class="toggle"><input type="checkbox" id="setBio" aria-label="Fingerprint or face unlock"><span></span></label></div>
+      <div class="row-set"><div class="lbl"><b>Auto-lock</b><small>Ask for your password after inactivity</small></div>
+        <select class="select" id="setAutolock"><option value="0">Never</option><option value="1">After 1 min</option><option value="5">After 5 min</option><option value="15">After 15 min</option><option value="60">After 1 hour</option></select></div>
+      <div class="row-set"><div class="lbl"><b>Password</b><small>Change the password for this account</small></div>
+        <button class="btn" id="chgPwBtn">Change</button></div>
+      <div class="row-set"><div class="lbl"><b>Recovery code</b><small>Make a new code if you lost the old one</small></div>
+        <button class="btn" id="newCodeBtn">New code</button></div>
+      <div class="row-set"><div class="lbl"><b>Lock now</b></div>
+        <button class="btn" id="lockNow"><svg><use href="#i-lock"/></svg>Lock</button></div>
+    </div>
+
+    <div class="sect">
+      <h3>Backup</h3>
+      <p class="help">Save all your documents to one file. Restore it on this or another device after signing in.</p>
+      <div class="btn-row"><button class="btn" id="backupBtn"><svg><use href="#i-down"/></svg>Save backup</button><button class="btn" id="restoreBtn">Restore from backup</button></div>
+      <p class="status" id="backupMsg"></p>
+    </div>
+
+    <div class="sect">
+      <h3>Account</h3>
+      <div class="btn-row"><button class="btn" id="signOut">Sign out</button><button class="btn danger" id="delAccount">Delete account</button></div>
+    </div>
+    <p class="foot-note">Stackscan 2.0 · Works offline · Photos never leave your device<br>Text extraction downloads a language file the first time you use it.</p>
+  </main>
+</section>
+
+<div class="dock" id="dock" hidden>
+  <div class="wrap">
+    <button class="btn primary" id="camBtn"><svg><use href="#i-cam"/></svg>Scan</button>
+    <button class="btn" id="galBtn"><svg><use href="#i-imgs"/></svg>Import images</button>
+  </div>
+</div>
+<input type="file" id="camInput" accept="image/*" capture="environment" class="sr" tabindex="-1">
+<input type="file" id="galInput" accept="image/*" multiple class="sr" tabindex="-1">
+<input type="file" id="avatarInput" accept="image/*" class="sr" tabindex="-1">
+<input type="file" id="restoreInput" accept="application/json,.json" class="sr" tabindex="-1">
+<div class="drop" id="drop" hidden>Drop images to add pages</div>
+
+<!-- ===== Page editor ===== -->
+<section class="editor" id="editor" hidden aria-label="Edit page">
+  <div class="ed-head">
+    <button class="ed-btn" id="edCancel">Cancel</button>
+    <div class="title" id="edTitle"></div>
+    <button class="ed-btn go" id="edNext">Next</button>
+  </div>
+  <div class="stage" id="stage">
+    <div class="frame" id="cropFrame">
+      <canvas id="edCanvas"></canvas>
+      <svg id="edSvg" preserveAspectRatio="none"></svg>
+    </div>
+    <canvas id="edPreview" hidden></canvas>
+    <canvas class="loupe" id="loupe" width="232" height="232" hidden></canvas>
+    <div class="busy" id="edBusy" hidden>PROCESSING…</div>
+  </div>
+  <div class="ed-foot" id="footCrop">
+    <div class="row">
+      <button class="ed-btn" id="edAuto"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8V4h4M20 8V4h-4M4 16v4h4M20 16v4h-4"/><path d="M9 12h6M12 9v6"/></svg>Auto detect</button>
+      <button class="ed-btn" id="edFull"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="4" width="16" height="16" rx="1"/></svg>Whole image</button>
+    </div>
+  </div>
+  <div class="ed-foot" id="footEnh" hidden>
+    <div class="chips" id="chips"></div>
+    <div class="row">
+      <button class="ed-btn" id="edBack"><svg><use href="#i-back"/></svg>Crop</button>
+      <button class="ed-btn" id="edRotL" aria-label="Rotate left"><svg><use href="#i-rotl"/></svg></button>
+      <button class="ed-btn" id="edRotR" aria-label="Rotate right"><svg><use href="#i-rot"/></svg></button>
+      <button class="ed-btn" id="edAll">Use filter on all pages</button>
+    </div>
+  </div>
+</section>
+
+<!-- ===== Export sheet ===== -->
+<div class="sheet" id="sheet" hidden>
+  <div class="panel" role="dialog" aria-modal="true" aria-labelledby="sheetTitle">
+    <h2 id="sheetTitle">Export PDF</h2>
+    <p class="sub" id="sheetSub"></p>
+    <div class="field">
+      <label for="fname">File name</label>
+      <div class="namebox"><input id="fname" autocomplete="off"><span>.pdf</span></div>
+    </div>
+    <div class="field">
+      <span>Page size</span>
+      <div class="seg">
+        <input type="radio" name="size" id="sz-a4" value="a4"><label for="sz-a4">A4<small>210×297</small></label>
+        <input type="radio" name="size" id="sz-letter" value="letter"><label for="sz-letter">Letter<small>8.5×11</small></label>
+        <input type="radio" name="size" id="sz-legal" value="legal"><label for="sz-legal">Legal<small>8.5×14</small></label>
+        <input type="radio" name="size" id="sz-fit" value="fit"><label for="sz-fit">Fit<small>image</small></label>
+      </div>
+    </div>
+    <div class="field">
+      <span>Orientation</span>
+      <div class="seg" id="segOrient">
+        <input type="radio" name="orient" id="or-auto" value="auto"><label for="or-auto">Auto</label>
+        <input type="radio" name="orient" id="or-p" value="portrait"><label for="or-p">Portrait</label>
+        <input type="radio" name="orient" id="or-l" value="landscape"><label for="or-l">Landscape</label>
+      </div>
+    </div>
+    <div class="field">
+      <span>Margins</span>
+      <div class="seg">
+        <input type="radio" name="margin" id="mg-0" value="0"><label for="mg-0">None</label>
+        <input type="radio" name="margin" id="mg-1" value="18"><label for="mg-1">Thin<small>6 mm</small></label>
+        <input type="radio" name="margin" id="mg-2" value="40"><label for="mg-2">Wide<small>14 mm</small></label>
+      </div>
+    </div>
+    <div class="field">
+      <span>Quality</span>
+      <div class="seg">
+        <input type="radio" name="quality" id="q-h" value="high"><label for="q-h">High<small>2400 px</small></label>
+        <input type="radio" name="quality" id="q-m" value="medium"><label for="q-m">Balanced<small>1700 px</small></label>
+        <input type="radio" name="quality" id="q-s" value="small"><label for="q-s">Compact<small>1150 px</small></label>
+      </div>
+    </div>
+    <details class="more" id="moreOpts">
+      <summary>Signature, watermark, password</summary>
+      <div class="field">
+        <span>Signature</span>
+        <div class="seg" id="segSig">
+          <input type="radio" name="sigWhere" id="sg-none" value="none"><label for="sg-none">None</label>
+          <input type="radio" name="sigWhere" id="sg-last" value="last"><label for="sg-last">Last page</label>
+          <input type="radio" name="sigWhere" id="sg-every" value="every"><label for="sg-every">Every page</label>
+        </div>
+        <div class="seg" id="segSigPos" style="margin-top:6px">
+          <input type="radio" name="sigPos" id="sp-bl" value="bl"><label for="sp-bl">Bottom left</label>
+          <input type="radio" name="sigPos" id="sp-bc" value="bc"><label for="sp-bc">Center</label>
+          <input type="radio" name="sigPos" id="sp-br" value="br"><label for="sp-br">Bottom right</label>
+        </div>
+        <p class="help" id="sigNone" hidden>You haven’t drawn a signature yet. <button class="link" id="goSig">Draw one in your profile</button></p>
+      </div>
+      <div class="field">
+        <label class="check" for="pageNums"><input type="checkbox" id="pageNums"> Add page numbers</label>
+      </div>
+      <div class="field">
+        <label for="wmText">Watermark text</label>
+        <input class="input" id="wmText" placeholder="e.g. COPY or CONFIDENTIAL" maxlength="40" autocomplete="off">
+      </div>
+      <div class="field">
+        <label for="pdfPw">Password-protect PDF</label>
+        <input class="input" id="pdfPw" type="password" placeholder="Leave empty for no password" autocomplete="new-password">
+        <p class="help">Anyone opening the PDF will need this password.</p>
+      </div>
+    </details>
+    <div class="actions">
+      <button class="btn" id="sheetClose">Close</button>
+      <button class="btn" id="doShare" hidden><svg><use href="#i-share"/></svg>Share</button>
+      <button class="btn primary" id="doExport"><svg><use href="#i-down"/></svg>Save PDF</button>
+    </div>
+    <div class="status" id="status" role="status"></div>
+  </div>
+</div>
+
+<!-- ===== Text extraction (OCR) ===== -->
+<div class="sheet" id="ocrSheet" hidden>
+  <div class="panel" role="dialog" aria-modal="true" aria-labelledby="ocrTitle">
+    <h2 id="ocrTitle">Extract text</h2>
+    <p class="sub">Turn your scanned pages into editable text. The text also becomes searchable in your library.</p>
+    <div class="field">
+      <label for="ocrLang">Document language</label>
+      <select class="input" id="ocrLang">
+        <option value="eng">English</option>
+        <option value="ben">Bengali (বাংলা)</option>
+        <option value="eng+ben">English + Bengali</option>
+        <option value="hin">Hindi</option>
+        <option value="ara">Arabic</option>
+        <option value="urd">Urdu</option>
+        <option value="spa">Spanish</option>
+        <option value="fra">French</option>
+        <option value="deu">German</option>
+        <option value="por">Portuguese</option>
+        <option value="ind">Indonesian</option>
+        <option value="tur">Turkish</option>
+      </select>
+    </div>
+    <button class="btn primary block" id="ocrStart"><svg><use href="#i-text"/></svg>Extract text from all pages</button>
+    <div id="ocrProg" hidden><div class="progress"><i id="ocrBar"></i></div><p class="help" id="ocrStatus"></p></div>
+    <div id="ocrOut" hidden>
+      <div class="field" style="margin-top:14px"><label for="ocrText">Text (you can edit it)</label><textarea class="input" id="ocrText" spellcheck="false"></textarea></div>
+    </div>
+    <div class="actions">
+      <button class="btn" id="ocrClose">Close</button>
+      <button class="btn" id="ocrCopy" hidden><svg><use href="#i-copy"/></svg>Copy</button>
+      <button class="btn" id="ocrSave" hidden><svg><use href="#i-down"/></svg>Save .txt</button>
+    </div>
+    <p class="status" id="ocrMsg"></p>
+  </div>
+</div>
+
+<!-- ===== Generic dialog & menu ===== -->
+<div class="sheet modal" id="modal" hidden>
+  <form class="panel" id="modalForm" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+    <h2 id="modalTitle"></h2>
+    <p class="sub" id="modalMsg"></p>
+    <div id="modalFields"></div>
+    <p class="form-err" id="modalErr" hidden></p>
+    <div class="actions">
+      <button class="btn" type="button" id="modalCancel">Cancel</button>
+      <button class="btn primary" type="submit" id="modalOk">OK</button>
+    </div>
+  </form>
+</div>
+<div class="sheet" id="menu" hidden>
+  <div class="panel" role="dialog" aria-modal="true" aria-labelledby="menuTitle">
+    <h2 id="menuTitle" style="font-size:19px"></h2>
+    <div class="menu-list" id="menuList"></div>
+  </div>
+</div>
+
+<div class="toast" id="toast" hidden role="status"></div>
+<div class="install-hint" id="iosHint" hidden>
+  <p><b>Install Stackscan on your iPhone or iPad:</b> tap the <b>Share</b> button in Safari, then <b>Add to Home Screen</b>.</p>
+  <button class="btn" id="iosHintClose">Got it</button>
+</div>
+
+<script src="vendor/jspdf.umd.min.js"></script>
+<script src="vendor/Sortable.min.js"></script>
+<script src="js/imaging.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>

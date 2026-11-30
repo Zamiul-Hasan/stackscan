@@ -1,0 +1,1094 @@
+// Stackscan app: accounts, library, document editor, PDF export, text extraction, profile.
+(() => {
+'use strict';
+const $ = s => document.querySelector(s);
+const $$ = s => [...document.querySelectorAll(s)];
+const tick = () => new Promise(r => setTimeout(r, 0));
+const I = window.Img;
+const FNAME = Object.fromEntries(I.FILTERS);
+const SHORT = { original: 'Original', magic: 'Magic', gray: 'Gray', bw: 'B&W' };
+const MAX_SRC = 2400, SMALL = 1000;
+const DEFAULTS = { filter: 'magic', autocrop: true, size: 'a4', orient: 'auto', margin: '0', quality: 'high', theme: 'system',
+  autolock: 0, pageNumbers: false, sigWhere: 'none', sigPos: 'br', ocrLang: 'eng' };
+const newId = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2));
+
+/* ---------- small helpers ---------- */
+function h(tag, attrs = {}, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (v == null || v === false) continue;
+    if (k === 'class') e.className = v;
+    else if (k === 'text') e.textContent = v;
+    else if (k === 'html') e.innerHTML = v;
+    else if (k.startsWith('on')) e[k] = v;
+    else e.setAttribute(k, v === true ? '' : v);
+  }
+  for (const c of kids.flat()) if (c != null && c !== false) e.append(c.nodeType ? c : document.createTextNode(c));
+  return e;
+}
+const icon = id => `<svg aria-hidden="true"><use href="#${id}"/></svg>`;
+const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+const fmtDate = t => { const d = new Date(t); return d.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: d.getFullYear() !== new Date().getFullYear() ? 'numeric' : undefined }) + ', ' + d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }); };
+const fmtBytes = b => b < 1048576 ? Math.max(1, Math.round(b / 1024)) + ' KB' : (b / 1048576).toFixed(b < 10485760 ? 1 : 0) + ' MB';
+const initials = n => (n || '?').trim().split(/\s+/).slice(0, 2).map(w => w[0]).join('').toUpperCase();
+const safeName = s => (s || 'Scan').trim().replace(/\s*[\\/:*?"<>|]+\s*/g, ' ').replace(/\s+/g, ' ').replace(/\.pdf$/i, '').slice(0, 120) || 'Scan';
+const defaultDocName = (prefix = 'Scan') => `${prefix} ${new Date().toLocaleString(undefined, { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })}`;
+function setAvatar(el, user) {
+  el.textContent = '';
+  if (user && user.avatar) el.append(h('img', { src: user.avatar, alt: '' }));
+  else el.textContent = initials(user && user.name);
+}
+function downloadBlob(blob, name) {
+  const url = URL.createObjectURL(blob);
+  const a = h('a', { href: url, download: name }); document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+}
+const toBlob = (c, type = 'image/jpeg', q = .93) => new Promise(r => c.toBlob(r, type, q));
+async function loadImg(src) { return new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error('decode')); i.src = src; }); }
+async function canvasFromBlob(blob, max = MAX_SRC) {
+  const url = URL.createObjectURL(blob);
+  try {
+    const img = await loadImg(url);
+    const s = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
+    const c = I.mk(img.naturalWidth * s, img.naturalHeight * s), x = c.getContext('2d');
+    x.imageSmoothingQuality = 'high'; x.drawImage(img, 0, 0, c.width, c.height);
+    return c;
+  } finally { URL.revokeObjectURL(url); }
+}
+const blobToDataURL = b => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(b); });
+async function copyText(text, fallbackEl) {
+  try { await navigator.clipboard.writeText(text); return true; }
+  catch (e) { if (fallbackEl) { fallbackEl.focus(); fallbackEl.select(); } return false; }
+}
+
+/* ---------- toast, dialogs, menus ---------- */
+let toastT;
+function toast(msg, ms = 2400, action) {
+  const t = $('#toast'); t.textContent = msg; t.hidden = false;
+  if (action) { const b = h('button', { text: action.label, style: 'margin-left:12px;border:0;background:none;color:var(--hi);font-weight:600;padding:0' }); b.onclick = () => { action.fn(); t.hidden = true; }; t.append(b); }
+  clearTimeout(toastT); if (ms) toastT = setTimeout(() => t.hidden = true, ms);
+}
+function ask({ title, message = '', fields = [], ok = 'OK', cancel = 'Cancel', danger = false, validate, extra }) {
+  return new Promise(resolve => {
+    $('#modalTitle').textContent = title;
+    $('#modalMsg').textContent = message; $('#modalMsg').hidden = !message;
+    const box = $('#modalFields'); box.textContent = '';
+    if (extra) box.append(extra);
+    const inputs = fields.map((f, i) => {
+      const id = 'mf' + i;
+      const inp = h('input', { class: 'input', id, type: f.type || 'text', placeholder: f.placeholder || '', autocomplete: f.autocomplete || 'off', maxlength: f.max || 200 });
+      inp.value = f.value || '';
+      box.append(h('div', { class: 'field' }, h('label', { for: id, text: f.label }), inp));
+      return inp;
+    });
+    const okB = $('#modalOk'); okB.textContent = ok; okB.className = 'btn ' + (danger ? 'danger solid' : 'primary'); okB.disabled = false;
+    $('#modalCancel').textContent = cancel || ''; $('#modalCancel').hidden = !cancel;
+    const err = $('#modalErr'); err.hidden = true;
+    $('#modal').hidden = false;
+    setTimeout(() => { (inputs[0] || okB).focus(); if (inputs[0]) inputs[0].select(); }, 60);
+    const done = v => { $('#modal').hidden = true; $('#modalForm').onsubmit = null; $('#modalCancel').onclick = null; modalCancel = null; resolve(v); };
+    modalCancel = () => done(null);
+    $('#modalForm').onsubmit = async e => {
+      e.preventDefault();
+      const vals = inputs.map(i => i.value);
+      if (validate) {
+        okB.disabled = true; let msg;
+        try { msg = await validate(vals); } finally { okB.disabled = false; }
+        if (msg) { err.textContent = msg; err.hidden = false; return; }
+      }
+      done(fields.length ? vals : true);
+    };
+    $('#modalCancel').onclick = () => done(null);
+  });
+}
+let modalCancel = null;
+function showMenu(title, items) {
+  $('#menuTitle').textContent = title;
+  const list = $('#menuList'); list.textContent = '';
+  for (const it of items) {
+    const b = h('button', { class: it.danger ? 'danger' : '', html: it.icon ? icon(it.icon) : '' }, it.label);
+    b.onclick = () => { $('#menu').hidden = true; it.fn(); };
+    list.append(b);
+  }
+  $('#menu').hidden = false;
+}
+$('#menu').addEventListener('click', e => { if (e.target.id === 'menu') $('#menu').hidden = true; });
+
+/* ---------- storage (IndexedDB) ---------- */
+const DB = (() => {
+  let p;
+  const open = () => p ||= new Promise((res, rej) => {
+    const r = indexedDB.open('stackscan', 2);
+    r.onupgradeneeded = () => {
+      const db = r.result;
+      if (!db.objectStoreNames.contains('meta')) db.createObjectStore('meta');
+      if (!db.objectStoreNames.contains('users')) db.createObjectStore('users', { keyPath: 'id' });
+      if (!db.objectStoreNames.contains('docs')) db.createObjectStore('docs', { keyPath: 'id' }).createIndex('userId', 'userId');
+      if (!db.objectStoreNames.contains('pageStore')) db.createObjectStore('pageStore', { keyPath: 'id' }).createIndex('docId', 'docId');
+    };
+    r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+  });
+  const wrap = r => new Promise((res, rej) => { r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+  const st = async (name, mode = 'readonly') => (await open()).transaction(name, mode).objectStore(name);
+  return {
+    get: async (s, k) => wrap((await st(s)).get(k)),
+    all: async s => wrap((await st(s)).getAll()),
+    byIndex: async (s, i, v) => wrap((await st(s)).index(i).getAll(v)),
+    keysByIndex: async (s, i, v) => wrap((await st(s)).index(i).getAllKeys(v)),
+    put: async (s, v, k) => { const o = await st(s, 'readwrite'); return wrap(k === undefined ? o.put(v) : o.put(v, k)); },
+    del: async (s, k) => wrap((await st(s, 'readwrite')).delete(k)),
+    has: async s => (await open()).objectStoreNames.contains(s)
+  };
+})();
+
+/* ---------- passwords & recovery codes ---------- */
+const enc = new TextEncoder();
+const b64 = buf => { let s = ''; new Uint8Array(buf).forEach(c => s += String.fromCharCode(c)); return btoa(s); };
+const unb64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+const randB64 = n => b64(crypto.getRandomValues(new Uint8Array(n)));
+async function pbkdf2(secret, salt, iter) {
+  const key = await crypto.subtle.importKey('raw', enc.encode(secret), 'PBKDF2', false, ['deriveBits']);
+  return b64(await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: unb64(salt), iterations: iter }, key, 256));
+}
+async function makeSecret(secret) { const salt = randB64(16), iter = 210000; return { salt, iter, hash: await pbkdf2(secret, salt, iter) }; }
+async function checkSecret(secret, rec) {
+  if (!rec) return false;
+  const a = await pbkdf2(secret, rec.salt, rec.iter);
+  let diff = a.length ^ rec.hash.length; for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ rec.hash.charCodeAt(i % rec.hash.length);
+  return diff === 0;
+}
+const normCode = c => c.toUpperCase().replace(/[^A-Z0-9]/g, '');
+function recoveryCode() {
+  const A = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789', r = crypto.getRandomValues(new Uint8Array(12));
+  let s = ''; r.forEach((v, i) => { s += A[v % 32]; if (i === 3 || i === 7) s += '-'; }); return s;
+}
+async function setRecovery(user) { const code = recoveryCode(); user.rec = await makeSecret(normCode(code)); return code; }
+
+/* ---------- fingerprint / face unlock (WebAuthn, device screen lock) ---------- */
+const bioAvailable = (async () => {
+  try { return !!(window.PublicKeyCredential && await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable()); } catch (e) { return false; }
+})();
+async function bioRegister(user) {
+  const cred = await navigator.credentials.create({ publicKey: {
+    challenge: crypto.getRandomValues(new Uint8Array(32)), rp: { name: 'Stackscan' },
+    user: { id: enc.encode(user.id).slice(0, 64), name: user.email || user.name, displayName: user.name },
+    pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -257 }],
+    authenticatorSelection: { authenticatorAttachment: 'platform', userVerification: 'required', residentKey: 'discouraged' },
+    timeout: 60000, attestation: 'none' } });
+  return b64(cred.rawId);
+}
+async function bioCheck(user) {
+  const a = await navigator.credentials.get({ publicKey: {
+    challenge: crypto.getRandomValues(new Uint8Array(32)), timeout: 60000, userVerification: 'required',
+    allowCredentials: [{ type: 'public-key', id: unb64(user.credId) }] } });
+  if (!a) throw new Error('no assertion');
+}
+
+/* ---------- session & views ---------- */
+let me = null, isLocked = false, viewBeforeLock = 'libraryView', appReady = false, curView = null;
+const SKEY = 'stackscan.session';
+function saveSession(id, remember) { try { localStorage.removeItem(SKEY); sessionStorage.removeItem(SKEY); (remember ? localStorage : sessionStorage).setItem(SKEY, id); } catch (e) {} }
+function readSession() { try { return localStorage.getItem(SKEY) || sessionStorage.getItem(SKEY); } catch (e) { return null; } }
+function clearSession() { try { localStorage.removeItem(SKEY); sessionStorage.removeItem(SKEY); } catch (e) {} }
+const saveMe = () => DB.put('users', me);
+function applyTheme(t) { if (!t || t === 'system') document.documentElement.removeAttribute('data-theme'); else document.documentElement.setAttribute('data-theme', t); }
+function show(v) {
+  for (const id of ['authView', 'libraryView', 'docView', 'profileView']) $('#' + id).hidden = id !== v;
+  $('#dock').hidden = !(v === 'libraryView' || v === 'docView');
+  if (curView !== v) scrollTo(0, 0);
+  curView = v;
+}
+function closeOverlays() {
+  if (!$('#editor').hidden) closeEditor();
+  for (const id of ['#sheet', '#ocrSheet', '#menu', '#iosHint']) $(id).hidden = true;
+  if (!$('#modal').hidden && modalCancel) modalCancel();
+}
+const navPush = () => { try { history.pushState({ stackscan: 1 }, ''); } catch (e) {} };
+
+/* ---------- sign in / sign up screens ---------- */
+function field(label, input, help) {
+  return h('div', { class: 'field' }, h('label', { for: input.id, text: label }), input, help ? h('p', { class: 'help', text: help }) : null);
+}
+const errEl = () => h('p', { class: 'form-err', hidden: true });
+function showErr(el, msg) { el.textContent = msg; el.hidden = false; }
+
+async function renderAuth(mode = 'auto', data = {}) {
+  const users = (await DB.all('users')).sort((a, b) => (b.lastLogin || 0) - (a.lastLogin || 0));
+  if (mode === 'auto') { mode = !users.length ? 'signup' : users.length === 1 ? 'signin' : 'accounts'; if (mode === 'signin') data.user = users[0]; }
+  const card = $('#authCard'); card.textContent = '';
+  show('authView');
+
+  if (mode === 'accounts') {
+    card.append(h('h2', { text: 'Welcome back' }), h('p', { class: 'sub', text: 'Choose your account.' }));
+    const list = h('div', { class: 'acct-list' });
+    for (const u of users) {
+      const av = h('span', { class: 'avatar md' }); setAvatar(av, u);
+      list.append(h('button', { class: 'acct', type: 'button', onclick: () => renderAuth('signin', { user: u }) }, av,
+        h('span', { class: 'who' }, h('b', { text: u.name }), h('small', { text: u.email || 'Account on this device' }))));
+    }
+    card.append(list, h('button', { class: 'btn block', type: 'button', onclick: () => renderAuth('signup') }, 'Create a new account'));
+    return;
+  }
+
+  if (mode === 'signin' || mode === 'locked') {
+    const u = data.user, locked = mode === 'locked';
+    const av = h('span', { class: 'avatar lg' }); setAvatar(av, u);
+    card.append(h('div', { class: 'auth-user' }, av, h('b', { text: locked ? `Locked · ${u.name}` : `Hi, ${u.name.split(' ')[0]}` }), h('small', { class: 'mono-sm', text: locked ? 'ENTER YOUR PASSWORD TO CONTINUE' : (u.email || 'ACCOUNT ON THIS DEVICE') })));
+    const form = h('form');
+    const pw = h('input', { class: 'input', id: 'siPw', type: 'password', autocomplete: 'current-password', required: true });
+    form.append(field('Password', pw));
+    let remember = null;
+    if (!locked) { remember = h('input', { type: 'checkbox', id: 'siRem', checked: true }); form.append(h('label', { class: 'check', for: 'siRem', style: 'margin-bottom:14px' }, remember, 'Keep me signed in on this device')); }
+    const err = errEl(), btn = h('button', { class: 'btn primary block', type: 'submit' }, locked ? 'Unlock' : 'Sign in');
+    form.append(err, btn);
+    form.onsubmit = async e => {
+      e.preventDefault(); btn.disabled = true;
+      try {
+        if (await checkSecret(pw.value, u.pw)) await signedIn(u, remember ? remember.checked : true);
+        else { showErr(err, 'That password isn’t right. Try again, or use “Forgot password?”.'); pw.select(); }
+      } finally { btn.disabled = false; }
+    };
+    card.append(form);
+    if (u.credId && await bioAvailable) {
+      const bio = h('button', { class: 'btn block', type: 'button', html: icon('i-finger') }, 'Use fingerprint or face');
+      bio.onclick = async () => { try { await bioCheck(u); await signedIn(u, remember ? remember.checked : true); } catch (e) { showErr(err, 'The fingerprint or face check didn’t finish. Use your password instead.'); } };
+      card.append(h('div', { class: 'or', text: 'or' }), bio);
+    }
+    const links = h('div', { class: 'auth-links' }, h('button', { class: 'link', type: 'button', onclick: () => renderAuth('forgot', { user: u }) }, 'Forgot password?'));
+    if (locked) links.append(h('button', { class: 'link', type: 'button', onclick: signOut }, 'Sign out'));
+    else if (users.length > 1) links.append(h('button', { class: 'link', type: 'button', onclick: () => renderAuth('accounts') }, 'Use another account'));
+    else links.append(h('button', { class: 'link', type: 'button', onclick: () => renderAuth('signup') }, 'Create new account'));
+    card.append(links);
+    setTimeout(() => pw.focus(), 80);
+    return;
+  }
+
+  if (mode === 'signup') {
+    card.append(h('h2', { text: users.length ? 'Create an account' : 'Create your account' }), h('p', { class: 'sub', text: 'Keep your scans private with a password. It takes 20 seconds.' }));
+    const name = h('input', { class: 'input', id: 'suName', autocomplete: 'name', maxlength: 60, required: true });
+    const email = h('input', { class: 'input', id: 'suEmail', type: 'email', autocomplete: 'email', maxlength: 120 });
+    const pw = h('input', { class: 'input', id: 'suPw', type: 'password', autocomplete: 'new-password', required: true });
+    const pw2 = h('input', { class: 'input', id: 'suPw2', type: 'password', autocomplete: 'new-password', required: true });
+    const err = errEl(), btn = h('button', { class: 'btn primary block', type: 'submit' }, 'Create account');
+    const form = h('form', {}, field('Your name', name), field('Email (optional)', email), field('Password', pw, 'At least 6 characters.'), field('Confirm password', pw2), err, btn);
+    form.onsubmit = async e => {
+      e.preventDefault();
+      if (!name.value.trim()) return showErr(err, 'Enter your name.');
+      if (pw.value.length < 6) return showErr(err, 'Use a password with at least 6 characters.');
+      if (pw.value !== pw2.value) return showErr(err, 'The two passwords don’t match.');
+      btn.disabled = true; btn.textContent = 'Creating account…';
+      try {
+        const u = { id: newId(), name: name.value.trim(), email: email.value.trim(), avatar: null, createdAt: Date.now(), lastLogin: Date.now(),
+          pw: await makeSecret(pw.value), credId: null, signature: null, settings: { ...DEFAULTS } };
+        const code = await setRecovery(u);
+        await DB.put('users', u);
+        await seedSample(u.id);
+        renderAuth('code', { user: u, code, then: () => signedIn(u, true) });
+      } catch (e2) { showErr(err, 'Couldn’t create the account. Check that this browser allows storage, then try again.'); btn.disabled = false; btn.textContent = 'Create account'; }
+    };
+    card.append(form);
+    if (users.length) card.append(h('div', { class: 'auth-links' }, h('button', { class: 'link', type: 'button', onclick: () => renderAuth('auto') }, 'I already have an account')));
+    setTimeout(() => name.focus(), 80);
+    return;
+  }
+
+  if (mode === 'code') {
+    card.append(h('h2', { text: 'Save your recovery code' }),
+      h('p', { class: 'sub', text: 'If you forget your password, this code is the only way back into your account. Write it down or keep a screenshot somewhere safe.' }),
+      codeBlock(data.code));
+    const ok = h('input', { type: 'checkbox', id: 'codeOk' });
+    const btn = h('button', { class: 'btn primary block', type: 'button', disabled: true, onclick: data.then }, 'Continue');
+    ok.onchange = () => btn.disabled = !ok.checked;
+    card.append(h('label', { class: 'check', for: 'codeOk', style: 'margin:6px 0 14px' }, ok, 'I saved my recovery code'), btn);
+    return;
+  }
+
+  if (mode === 'forgot') {
+    const u = data.user;
+    card.append(h('h2', { text: 'Reset your password' }), h('p', { class: 'sub', text: `Enter the recovery code you saved when you created the account for ${u.name}.` }));
+    const code = h('input', { class: 'input', id: 'fgCode', autocomplete: 'off', placeholder: 'XXXX-XXXX-XXXX', style: 'font-family:var(--f-mono);letter-spacing:.06em;text-transform:uppercase' });
+    const pw = h('input', { class: 'input', id: 'fgPw', type: 'password', autocomplete: 'new-password' });
+    const pw2 = h('input', { class: 'input', id: 'fgPw2', type: 'password', autocomplete: 'new-password' });
+    const err = errEl(), btn = h('button', { class: 'btn primary block', type: 'submit' }, 'Set new password');
+    const form = h('form', {}, field('Recovery code', code), field('New password', pw, 'At least 6 characters.'), field('Confirm new password', pw2), err, btn);
+    form.onsubmit = async e => {
+      e.preventDefault();
+      if (pw.value.length < 6) return showErr(err, 'Use a password with at least 6 characters.');
+      if (pw.value !== pw2.value) return showErr(err, 'The two passwords don’t match.');
+      btn.disabled = true;
+      try {
+        if (!(await checkSecret(normCode(code.value), u.rec))) return showErr(err, 'That recovery code doesn’t match this account. Check it and try again.');
+        u.pw = await makeSecret(pw.value);
+        const fresh = await setRecovery(u);
+        await DB.put('users', u);
+        renderAuth('code', { user: u, code: fresh, then: () => signedIn(u, true) });
+        toast('Password changed. Your old recovery code no longer works.', 4000);
+      } finally { btn.disabled = false; }
+    };
+    card.append(form, h('div', { class: 'auth-links' }, h('button', { class: 'link', type: 'button', onclick: () => renderAuth('signin', { user: u }) }, 'Back to sign in')));
+    setTimeout(() => code.focus(), 80);
+  }
+}
+function codeBlock(code) {
+  const wrap = h('div');
+  const c = h('div', { class: 'code', text: code });
+  const copy = h('button', { class: 'btn block', type: 'button', html: icon('i-copy') }, 'Copy code');
+  copy.onclick = async () => { if (await copyText(code)) toast('Recovery code copied'); };
+  wrap.append(c, copy);
+  return wrap;
+}
+
+async function signedIn(u, remember) {
+  me = await DB.get('users', u.id) || u;
+  me.settings = { ...DEFAULTS, ...(me.settings || {}) };
+  me.lastLogin = Date.now(); await saveMe();
+  lastActive = Date.now();
+  if (isLocked) {
+    isLocked = false;
+    if (appReady) { show(viewBeforeLock); if (viewBeforeLock === 'libraryView') renderLibrary(); return; }
+  } else saveSession(me.id, remember);
+  applyTheme(me.settings.theme);
+  await migrateLegacy();
+  appReady = true;
+  await showLibrary();
+  await consumeShared();
+}
+async function signOut() {
+  if (currentDoc) await flushSave();
+  closeOverlays();
+  clearSession(); me = null; isLocked = false; appReady = false; currentDoc = null; pages = []; docs = [];
+  applyTheme('system');
+  renderAuth('auto');
+}
+function lock() {
+  if (!me || isLocked || !appReady) return;
+  isLocked = true; viewBeforeLock = curView && curView !== 'authView' ? curView : 'libraryView';
+  if (currentDoc) flushSave();
+  closeOverlays();
+  renderAuth('locked', { user: me });
+}
+let lastActive = Date.now(), hiddenAt = 0;
+['pointerdown', 'keydown', 'scroll'].forEach(ev => addEventListener(ev, () => lastActive = Date.now(), { passive: true }));
+document.addEventListener('visibilitychange', () => { if (document.hidden) hiddenAt = Date.now(); else checkLock(Math.max(hiddenAt, 0) || lastActive); });
+setInterval(() => checkLock(lastActive), 20000);
+function checkLock(since) { const m = me && +me.settings.autolock; if (!m || isLocked) return; if (Date.now() - since > m * 60000) lock(); }
+
+/* ---------- pages & documents ---------- */
+function makeThumb(p) { p.thumb = I.render(p, p.small, 420).toDataURL('image/jpeg', .82); }
+function makePage(src, o = {}) {
+  const s = (me && me.settings) || DEFAULTS;
+  const p = { id: newId(), src, small: I.downscale(src, SMALL), rot: 0, filter: o.filter || s.filter, sample: !!o.sample, blob: null, dirty: true };
+  p.quad = (o.autocrop ?? s.autocrop) ? I.detect(p) : I.fullQuad(src);
+  makeThumb(p);
+  return p;
+}
+async function writePages(docId, list) {
+  for (const p of list) {
+    if (!p.blob) p.blob = await toBlob(p.src);
+    await DB.put('pageStore', { id: p.id, docId, blob: p.blob, quad: p.quad, rot: p.rot, filter: p.filter, thumb: p.thumb, sample: p.sample });
+    p.dirty = false;
+  }
+}
+async function createDoc(name, list = [], extra = {}) {
+  const d = { id: newId(), userId: extra.userId || me.id, name, createdAt: Date.now(), updatedAt: Date.now(), pageIds: list.map(p => p.id),
+    starred: false, text: extra.text || '', cover: list[0] ? list[0].thumb : null, sample: !!extra.sample };
+  await writePages(d.id, list);
+  await DB.put('docs', d);
+  return d;
+}
+async function seedSample(userId) {
+  const list = I.sampleShots().map(c => makePage(c, { filter: 'magic', autocrop: true, sample: true }));
+  await createDoc('Sample: café receipt & lecture notes', list, { userId, sample: true });
+}
+async function deleteDocData(d) {
+  const keys = await DB.keysByIndex('pageStore', 'docId', d.id);
+  for (const k of keys) await DB.del('pageStore', k);
+  await DB.del('docs', d.id);
+}
+async function migrateLegacy() {
+  try {
+    if (await DB.get('meta', 'migrated')) return;
+    await DB.put('meta', true, 'migrated');
+    if (!(await DB.has('pages'))) return;
+    const order = await DB.get('meta', 'order');
+    if (!order || !order.length) return;
+    const list = [];
+    for (const id of order) {
+      const r = await DB.get('pages', id);
+      if (!r || r.sample) continue;
+      const src = await canvasFromBlob(r.blob);
+      const p = { id: newId(), src, small: I.downscale(src, SMALL), blob: r.blob, quad: r.quad, rot: r.rot || 0, filter: r.filter || 'magic', sample: false };
+      makeThumb(p); list.push(p);
+    }
+    if (list.length) { await createDoc('My earlier scan', list); toast('Your pages from the previous version are in “My earlier scan”.', 4500); }
+  } catch (e) {}
+}
+
+/* ---------- library ---------- */
+let docs = [];
+async function showLibrary() {
+  docs = await DB.byIndex('docs', 'userId', me.id);
+  show('libraryView'); renderLibrary();
+}
+function greeting() { const hr = new Date().getHours(); return hr >= 5 && hr < 12 ? 'Good morning' : hr >= 12 && hr < 18 ? 'Good afternoon' : 'Good evening'; }
+function renderLibrary() {
+  setAvatar($('#avatarBtn'), me);
+  $('#helloName').textContent = `${greeting()}, ${me.name.split(' ')[0]}`;
+  const pc = docs.reduce((a, d) => a + d.pageIds.length, 0);
+  $('#helloStats').textContent = `${plural(docs.length, 'document')} · ${plural(pc, 'page')}`;
+  const q = $('#search').value.trim().toLowerCase(), starOnly = $('#starFilter').getAttribute('aria-pressed') === 'true', sort = $('#sort').value;
+  const list = docs.filter(d => (!starOnly || d.starred) && (!q || d.name.toLowerCase().includes(q) || (d.text || '').toLowerCase().includes(q)));
+  list.sort(sort === 'name' ? (a, b) => a.name.localeCompare(b.name) : sort === 'oldest' ? (a, b) => a.createdAt - b.createdAt : (a, b) => b.updatedAt - a.updatedAt);
+  const box = $('#docs'); box.textContent = '';
+  if (!docs.length) box.append(h('div', { class: 'empty' }, h('h2', { text: 'No documents yet' }), h('p', { text: 'Tap Scan to photograph a document, or Import images to turn photos from your gallery into a PDF.' })));
+  else if (!list.length) box.append(h('div', { class: 'empty' }, h('h2', { text: 'Nothing found' }), h('p', { text: q ? `No document name or scanned text matches “${q}”.` : 'You haven’t starred any documents yet. Tap the star under a document to keep it here.' })));
+  for (const d of list) {
+    const cover = h('button', { class: 'cover', 'aria-label': `Open ${d.name}`, onclick: () => openDoc(d) });
+    if (d.cover) cover.append(h('img', { src: d.cover, alt: '' })); else cover.append(h('span', { class: 'ph', html: icon('i-pdf') }));
+    if (d.sample) cover.append(h('span', { class: 'badge', text: 'Sample' }));
+    cover.append(h('span', { class: 'stack', text: `${d.pageIds.length} p` }));
+    const textHit = q && !d.name.toLowerCase().includes(q);
+    const star = h('button', { class: 'icon-btn sm star', 'aria-pressed': String(!!d.starred), 'aria-label': d.starred ? `Unstar ${d.name}` : `Star ${d.name}`, html: icon('i-star') });
+    star.onclick = async () => { d.starred = !d.starred; await DB.put('docs', d); renderLibrary(); };
+    const more = h('button', { class: 'icon-btn sm', 'aria-label': `More options for ${d.name}`, html: icon('i-dots'), onclick: () => docMenu(d) });
+    box.append(h('div', { class: 'doc-card' }, cover,
+      h('div', { class: 'doc-meta' }, h('div', { class: 't' }, h('b', { text: d.name }), h('small', { text: textHit ? 'Found in scanned text' : fmtDate(d.updatedAt) })), star, more)));
+  }
+}
+$('#search').addEventListener('input', () => renderLibrary());
+$('#sort').addEventListener('change', () => renderLibrary());
+$('#starFilter').onclick = e => { const b = e.currentTarget; b.setAttribute('aria-pressed', String(b.getAttribute('aria-pressed') !== 'true')); renderLibrary(); };
+$('#avatarBtn').onclick = () => openProfile();
+
+function docMenu(d) {
+  showMenu(d.name, [
+    { label: 'Open', icon: 'i-imgs', fn: () => openDoc(d) },
+    { label: 'Export PDF', icon: 'i-down', fn: () => openDoc(d, openExport) },
+    { label: 'Extract text', icon: 'i-text', fn: () => openDoc(d, openOcr) },
+    { label: 'Rename', icon: 'i-pen', fn: () => renameDoc(d) },
+    { label: 'Duplicate', icon: 'i-copy', fn: () => duplicateDoc(d) },
+    { label: 'Delete', icon: 'i-del', danger: true, fn: () => deleteDoc(d) }
+  ]);
+}
+async function renameDoc(d) {
+  const r = await ask({ title: 'Rename document', fields: [{ label: 'Name', value: d.name, max: 120 }], ok: 'Rename', validate: v => v[0].trim() ? '' : 'Enter a name.' });
+  if (!r) return;
+  d.name = r[0].trim(); d.updatedAt = Date.now(); await DB.put('docs', d);
+  if (currentDoc === d) $('#docName').textContent = d.name;
+  if (curView === 'libraryView') renderLibrary();
+}
+async function duplicateDoc(d) {
+  const copy = { ...d, id: newId(), name: `${d.name} (copy)`, createdAt: Date.now(), updatedAt: Date.now(), pageIds: [], starred: false };
+  for (const pid of d.pageIds) { const r = await DB.get('pageStore', pid); if (!r) continue; const nr = { ...r, id: newId(), docId: copy.id }; await DB.put('pageStore', nr); copy.pageIds.push(nr.id); }
+  await DB.put('docs', copy); docs.push(copy); renderLibrary(); toast(`Made a copy: ${copy.name}`);
+}
+async function deleteDoc(d) {
+  const ok = await ask({ title: 'Delete this document?', message: `“${d.name}” and its ${plural(d.pageIds.length, 'page')} will be removed from this device. This can’t be undone.`, ok: 'Delete', danger: true });
+  if (!ok) return;
+  await deleteDocData(d); docs = docs.filter(x => x.id !== d.id);
+  if (currentDoc && currentDoc.id === d.id) { currentDoc = null; pages = []; history.back(); }
+  else renderLibrary();
+  toast('Document deleted');
+}
+
+/* ---------- document view ---------- */
+let currentDoc = null, pages = [], saving = Promise.resolve(), saveT;
+async function openDoc(d, then) {
+  if (currentDoc && currentDoc !== d) await flushSave();
+  currentDoc = d; pages = [];
+  if (curView !== 'docView') navPush();
+  show('docView');
+  $('#docName').textContent = d.name;
+  $('#grid').innerHTML = '<div class="loading">OPENING…</div>';
+  syncDocTools(); updateDocHeader();
+  for (const id of d.pageIds) {
+    const r = await DB.get('pageStore', id); if (!r) continue;
+    try {
+      const src = await canvasFromBlob(r.blob);
+      const p = { id: r.id, src, small: I.downscale(src, SMALL), blob: r.blob, quad: r.quad, rot: r.rot || 0, filter: r.filter || 'magic', sample: !!r.sample, thumb: r.thumb, dirty: false };
+      if (!p.thumb) { makeThumb(p); p.dirty = true; }
+      pages.push(p);
+    } catch (e) {}
+    if (currentDoc !== d) return;
+  }
+  renderGrid();
+  if (then) then();
+}
+function syncDocTools() { $('#defFilter').value = me.settings.filter; $('#autoCrop').checked = !!me.settings.autocrop; }
+$('#defFilter').onchange = e => { me.settings.filter = e.target.value; saveMe(); };
+$('#autoCrop').onchange = e => { me.settings.autocrop = e.target.checked; saveMe(); };
+function updateDocHeader() {
+  $('#count').textContent = `${pages.length} PAGE${pages.length === 1 ? '' : 'S'}${currentDoc && currentDoc.text ? ' · TEXT' : ''}`;
+  $('#openExport').disabled = !pages.length; $('#ocrBtn').disabled = !pages.length;
+  $('#sampleBanner').hidden = !(pages.length && pages.every(p => p.sample));
+}
+function scheduleSave() { clearTimeout(saveT); saveT = setTimeout(flushSave, 500); }
+function flushSave() {
+  clearTimeout(saveT);
+  const d = currentDoc, list = pages.slice();
+  if (d) saving = saving.then(() => saveDoc(d, list)).catch(() => toast('Couldn’t save changes. Your device may be out of space.', 4000));
+  return saving;
+}
+async function saveDoc(d, list) {
+  const old = new Set(d.pageIds), ids = list.map(p => p.id);
+  await writePages(d.id, list.filter(p => p.dirty || !old.has(p.id)));
+  for (const id of old) if (!ids.includes(id)) await DB.del('pageStore', id);
+  d.pageIds = ids; d.cover = list[0] ? list[0].thumb : null; d.updatedAt = Date.now(); d.sample = list.length > 0 && list.every(p => p.sample);
+  await DB.put('docs', d);
+}
+function changed() { renderGrid(); scheduleSave(); }
+async function leaveDoc() {
+  await flushSave();
+  const d = currentDoc;
+  if (d && !pages.length) { await deleteDocData(d); toast('Empty document removed'); }
+  currentDoc = null; pages = [];
+  await showLibrary();
+}
+$('#docBack').onclick = () => history.back();
+$('#docTitle').onclick = () => currentDoc && renameDoc(currentDoc);
+$('#ocrBtn').onclick = () => openOcr();
+$('#docMore').onclick = () => currentDoc && showMenu(currentDoc.name, [
+  { label: 'Rename', icon: 'i-pen', fn: () => renameDoc(currentDoc) },
+  { label: 'Extract text', icon: 'i-text', fn: openOcr },
+  { label: 'Save pages as images', icon: 'i-imgs', fn: savePagesAsImages },
+  { label: 'Delete document', icon: 'i-del', danger: true, fn: () => deleteDoc(currentDoc) }
+]);
+async function savePagesAsImages() {
+  if (!pages.length) return;
+  toast('Preparing images…', 0);
+  for (let i = 0; i < pages.length; i++) {
+    await tick();
+    const blob = await toBlob(I.render(pages[i], pages[i].src, 2400), 'image/jpeg', .9);
+    downloadBlob(blob, `${safeName(currentDoc.name)} - page ${i + 1}.jpg`);
+    await new Promise(r => setTimeout(r, 350));
+  }
+  toast(`Saved ${plural(pages.length, 'image')}`);
+}
+
+const grid = $('#grid');
+function renderGrid() {
+  grid.textContent = '';
+  if (!pages.length) grid.append(h('div', { class: 'empty' }, h('h2', { text: 'No pages in this document' }), h('p', { text: 'Tap Scan to take a photo, or Import images to add photos from your gallery.' })));
+  pages.forEach((p, i) => {
+    const th = h('button', { class: 'thumb', 'aria-label': `Edit page ${i + 1}` }, h('img', { src: p.thumb, alt: '' }));
+    if (p.sample) th.append(h('span', { class: 'badge', text: 'Sample' }));
+    th.onclick = () => openEditor(p);
+    const rb = h('button', { class: 'icon-btn sm', html: icon('i-rot'), 'aria-label': `Rotate page ${i + 1}` });
+    rb.onclick = () => { p.rot = (p.rot + 90) % 360; p.dirty = true; makeThumb(p); changed(); };
+    const db = h('button', { class: 'icon-btn sm del', html: icon('i-del'), 'aria-label': `Delete page ${i + 1}` });
+    db.onclick = () => { const idx = pages.indexOf(p); pages.splice(idx, 1); changed(); toast('Page deleted', 4500, { label: 'Undo', fn: () => { pages.splice(Math.min(idx, pages.length), 0, p); p.dirty = true; changed(); } }); };
+    grid.append(h('div', { class: 'card-p', 'data-id': p.id }, th,
+      h('div', { class: 'meta' }, h('span', { class: 'num', text: String(i + 1).padStart(2, '0') }), h('span', { class: 'ftag', text: SHORT[p.filter] }), rb, db)));
+  });
+  if (pages.length) { const add = h('button', { class: 'add-tile', html: icon('i-plus') }, h('span', { text: 'Add pages' })); add.onclick = () => $('#galInput').click(); grid.append(add); }
+  updateDocHeader();
+}
+if (window.Sortable) Sortable.create(grid, {
+  animation: 160, draggable: '.card-p', filter: '.icon-btn', preventOnFilter: false,
+  delay: 180, delayOnTouchOnly: true, ghostClass: 'ghost-drag',
+  onEnd: () => { const ids = $$('#grid .card-p').map(c => c.dataset.id); pages.sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id)); changed(); }
+});
+
+/* ---------- adding images ---------- */
+let creatingDoc = false;
+async function addFiles(files, docPrefix = 'Scan') {
+  files = [...files].filter(f => (f.type || '').startsWith('image/') || /\.(jpe?g|png|webp|gif|bmp|heic|heif|avif)$/i.test(f.name || ''));
+  if (!files.length || !me || isLocked) return;
+  if (!currentDoc || curView !== 'docView') {
+    if (creatingDoc) return; creatingDoc = true;
+    try { const d = await createDoc(defaultDocName(docPrefix)); docs.push(d); await openDoc(d); } finally { creatingDoc = false; }
+  }
+  let failed = 0;
+  for (let i = 0; i < files.length; i++) {
+    toast(`Processing ${i + 1} of ${files.length}…`, 0);
+    await tick();
+    try { pages.push(makePage(await canvasFromBlob(files[i]))); } catch (e) { failed++; }
+    renderGrid();
+  }
+  scheduleSave();
+  toast(failed ? `${plural(failed, 'file')} couldn’t be opened. Try JPG or PNG (some HEIC photos aren’t supported by this browser).` : `Added ${plural(files.length - failed, 'page')}`, failed ? 5000 : 1800);
+}
+$('#camBtn').onclick = () => $('#camInput').click();
+$('#galBtn').onclick = () => $('#galInput').click();
+for (const id of ['#camInput', '#galInput']) $(id).addEventListener('change', e => { const f = [...e.target.files]; e.target.value = ''; addFiles(f); });
+async function consumeShared() {
+  if (!new URLSearchParams(location.search).has('shared') || !('caches' in window)) return;
+  history.replaceState(history.state, '', location.pathname);
+  try {
+    const cache = await caches.open('stackscan-shared'), keys = await cache.keys(), files = [];
+    for (const k of keys) { const r = await cache.match(k); const b = await r.blob(); files.push(new File([b], decodeURIComponent(k.url.split('/').pop()), { type: b.type || 'image/jpeg' })); await cache.delete(k); }
+    if (files.length) await addFiles(files, 'Shared');
+  } catch (e) {}
+}
+let dragDepth = 0;
+const canDrop = () => me && !isLocked && (curView === 'libraryView' || curView === 'docView');
+addEventListener('dragenter', e => { if (canDrop() && [...(e.dataTransfer?.types || [])].includes('Files')) { dragDepth++; $('#drop').hidden = false; } });
+addEventListener('dragleave', () => { if (--dragDepth <= 0) { dragDepth = 0; $('#drop').hidden = true; } });
+addEventListener('dragover', e => { if ([...(e.dataTransfer?.types || [])].includes('Files')) e.preventDefault(); });
+addEventListener('drop', e => { e.preventDefault(); dragDepth = 0; $('#drop').hidden = true; if (canDrop() && e.dataTransfer?.files?.length) addFiles(e.dataTransfer.files); });
+addEventListener('paste', e => { const f = [...(e.clipboardData?.files || [])]; if (f.length && canDrop()) addFiles(f); });
+
+/* ---------- page editor ---------- */
+const ed = { page: null, quad: null, rot: 0, filter: 'magic', step: 'crop', drag: -1 };
+const stage = $('#stage'), frame = $('#cropFrame'), edCanvas = $('#edCanvas'), svg = $('#edSvg'), loupe = $('#loupe'), preview = $('#edPreview');
+const NS = 'http://www.w3.org/2000/svg';
+function openEditor(p) {
+  Object.assign(ed, { page: p, quad: p.quad.map(c => c.slice()), rot: p.rot, filter: p.filter, step: 'crop' });
+  edCanvas.width = p.small.width; edCanvas.height = p.small.height;
+  edCanvas.getContext('2d').drawImage(p.small, 0, 0);
+  svg.setAttribute('viewBox', `0 0 ${p.src.width} ${p.src.height}`);
+  $('#editor').hidden = false; document.body.style.overflow = 'hidden';
+  setStep('crop');
+}
+function closeEditor() { $('#editor').hidden = true; document.body.style.overflow = ''; ed.page = null; }
+function fitCrop() {
+  if (!ed.page) return;
+  const r = stage.getBoundingClientRect(), pad = 34;
+  const s = Math.min((r.width - pad * 2) / ed.page.src.width, (r.height - pad * 2) / ed.page.src.height);
+  frame.style.width = ed.page.src.width * s + 'px'; frame.style.height = ed.page.src.height * s + 'px';
+  drawQuad();
+}
+const handleR = () => 13 * ed.page.src.width / frame.getBoundingClientRect().width;
+function drawQuad() {
+  svg.textContent = '';
+  const p = ed.page; if (!p) return;
+  const hr = handleR(), q = ed.quad;
+  const mask = document.createElementNS(NS, 'path');
+  mask.setAttribute('d', `M0 0H${p.src.width}V${p.src.height}H0Z M${q.map(c => c.join(' ')).join(' L')} Z`);
+  mask.setAttribute('fill', 'rgba(8,10,20,.55)'); mask.setAttribute('fill-rule', 'evenodd');
+  const poly = document.createElementNS(NS, 'polygon');
+  poly.setAttribute('points', q.map(c => c.join(',')).join(' '));
+  poly.setAttribute('fill', 'none'); poly.setAttribute('stroke', '#FFD43B'); poly.setAttribute('stroke-width', hr * .22);
+  svg.append(mask, poly);
+  q.forEach((c, i) => {
+    const g = document.createElementNS(NS, 'circle');
+    g.setAttribute('cx', c[0]); g.setAttribute('cy', c[1]); g.setAttribute('r', hr);
+    g.setAttribute('fill', ed.drag === i ? '#FFD43B' : 'rgba(255,212,59,.25)'); g.setAttribute('stroke', '#FFD43B'); g.setAttribute('stroke-width', hr * .22);
+    svg.append(g);
+  });
+}
+function toSrc(e) {
+  const r = frame.getBoundingClientRect(), p = ed.page;
+  return [Math.min(p.src.width, Math.max(0, (e.clientX - r.left) / r.width * p.src.width)), Math.min(p.src.height, Math.max(0, (e.clientY - r.top) / r.height * p.src.height))];
+}
+function drawLoupe(pt, e) {
+  const p = ed.page, lx = loupe.getContext('2d'), span = 60 * p.src.width / frame.getBoundingClientRect().width;
+  lx.fillStyle = '#000'; lx.fillRect(0, 0, 232, 232);
+  lx.drawImage(p.src, pt[0] - span / 2, pt[1] - span / 2, span, span, 0, 0, 232, 232);
+  lx.strokeStyle = '#FFD43B'; lx.lineWidth = 2; lx.beginPath(); lx.moveTo(116, 96); lx.lineTo(116, 136); lx.moveTo(96, 116); lx.lineTo(136, 116); lx.stroke();
+  const sr = stage.getBoundingClientRect(), onLeft = e.clientX - sr.left < sr.width / 2;
+  loupe.style.left = onLeft ? 'auto' : '14px'; loupe.style.right = onLeft ? '14px' : 'auto';
+}
+svg.addEventListener('pointerdown', e => {
+  const pt = toSrc(e), hr = handleR() * 2.6;
+  let best = -1, bd = Infinity;
+  ed.quad.forEach((c, i) => { const d = I.dist(c, pt); if (d < bd) { bd = d; best = i; } });
+  if (bd > hr * 1.6) return;
+  ed.drag = best; svg.setPointerCapture(e.pointerId); loupe.hidden = false; drawQuad(); drawLoupe(ed.quad[best], e); e.preventDefault();
+});
+svg.addEventListener('pointermove', e => { if (ed.drag < 0) return; ed.quad[ed.drag] = toSrc(e); drawQuad(); drawLoupe(ed.quad[ed.drag], e); });
+const endDrag = () => { if (ed.drag < 0) return; ed.drag = -1; loupe.hidden = true; drawQuad(); };
+svg.addEventListener('pointerup', endDrag); svg.addEventListener('pointercancel', endDrag);
+let previewToken = 0;
+async function renderPreview() {
+  const token = ++previewToken;
+  $('#edBusy').hidden = false; await tick(); await tick();
+  if (token !== previewToken || !ed.page) return;
+  const c = I.render(ed.page, ed.page.small, 1000, { quad: ed.quad, rot: ed.rot, filter: ed.filter });
+  preview.width = c.width; preview.height = c.height; preview.getContext('2d').drawImage(c, 0, 0);
+  fitPreview(); $('#edBusy').hidden = true;
+}
+function fitPreview() {
+  const r = stage.getBoundingClientRect(), pad = 20;
+  const s = Math.min((r.width - pad * 2) / preview.width, (r.height - pad * 2) / preview.height);
+  preview.style.width = preview.width * s + 'px'; preview.style.height = preview.height * s + 'px';
+}
+function buildChips() {
+  const wrap = $('#chips'); wrap.textContent = '';
+  const k = ed.page.small.width / ed.page.src.width;
+  const base = I.rotate(I.warp(ed.page.small, ed.quad.map(([x, y]) => [x * k, y * k]), 140), ed.rot);
+  for (const [key, label] of I.FILTERS) {
+    const b = h('button', { class: 'chip', 'aria-pressed': String(key === ed.filter) });
+    const c = I.mk(116, 148), x = c.getContext('2d'); x.fillStyle = '#222842'; x.fillRect(0, 0, 116, 148);
+    const f = I.mk(base.width, base.height); f.getContext('2d').drawImage(base, 0, 0); I.applyFilter(f, key);
+    const s = Math.min(116 / f.width, 148 / f.height); x.drawImage(f, (116 - f.width * s) / 2, (148 - f.height * s) / 2, f.width * s, f.height * s);
+    b.append(c, label);
+    b.onclick = () => { ed.filter = key; $$('#chips .chip').forEach(n => n.setAttribute('aria-pressed', String(n === b))); renderPreview(); };
+    wrap.append(b);
+  }
+}
+function setStep(step) {
+  ed.step = step;
+  const crop = step === 'crop', idx = pages.indexOf(ed.page) + 1;
+  $('#edTitle').innerHTML = `Page <b>${idx}</b> of ${pages.length} · ${crop ? 'Crop' : 'Enhance'}`;
+  frame.hidden = !crop; preview.hidden = crop; $('#footCrop').hidden = !crop; $('#footEnh').hidden = crop;
+  $('#edNext').textContent = crop ? 'Next' : 'Done';
+  if (crop) requestAnimationFrame(fitCrop); else { buildChips(); renderPreview(); }
+}
+$('#edNext').onclick = () => {
+  if (ed.step === 'crop') return setStep('enhance');
+  const p = ed.page; p.quad = ed.quad; p.rot = ed.rot; p.filter = ed.filter; p.dirty = true;
+  makeThumb(p); closeEditor(); changed();
+};
+$('#edBack').onclick = () => setStep('crop');
+$('#edCancel').onclick = closeEditor;
+$('#edAuto').onclick = () => { ed.quad = I.detect(ed.page); drawQuad(); };
+$('#edFull').onclick = () => { ed.quad = I.fullQuad(ed.page.src); drawQuad(); };
+$('#edRotL').onclick = () => { ed.rot = (ed.rot + 270) % 360; buildChips(); renderPreview(); };
+$('#edRotR').onclick = () => { ed.rot = (ed.rot + 90) % 360; buildChips(); renderPreview(); };
+$('#edAll').onclick = async () => {
+  toast('Applying to all pages…', 0); await tick();
+  for (const p of pages) if (p !== ed.page && p.filter !== ed.filter) { p.filter = ed.filter; p.dirty = true; makeThumb(p); }
+  changed(); toast(`${FNAME[ed.filter]} applied to all pages`);
+};
+addEventListener('resize', () => { if (!ed.page) return; ed.step === 'crop' ? fitCrop() : fitPreview(); });
+
+/* ---------- PDF export ---------- */
+const SIZES = { a4: [595.28, 841.89], letter: [612, 792], legal: [612, 1008] };
+const QUAL = { high: [2400, .9], medium: [1700, .82], small: [1150, .7] };
+const canShareFiles = (() => { try { return !!(navigator.canShare && navigator.canShare({ files: [new File([new Blob(['x'])], 'a.pdf', { type: 'application/pdf' })] })); } catch (e) { return false; } })();
+$('#doShare').hidden = !canShareFiles;
+function syncSheet() {
+  const s = me.settings;
+  for (const k of ['size', 'orient', 'margin', 'quality', 'sigWhere', 'sigPos']) { const el = document.querySelector(`input[name="${k}"][value="${s[k]}"]`); if (el) el.checked = true; }
+  $('#segOrient').classList.toggle('off', s.size === 'fit');
+  const hasSig = !!me.signature;
+  $('#segSig').classList.toggle('off', !hasSig); $('#segSigPos').classList.toggle('off', !hasSig || s.sigWhere === 'none');
+  $('#sigNone').hidden = hasSig;
+  $('#pageNums').checked = !!s.pageNumbers;
+  $('#sheetSub').textContent = `${plural(pages.length, 'page')} · ${s.size === 'fit' ? 'page sized to each image' : s.size.toUpperCase()}`;
+}
+$$('#sheet .seg input').forEach(i => i.addEventListener('change', () => { me.settings[i.name] = i.value; saveMe(); syncSheet(); }));
+$('#pageNums').onchange = e => { me.settings.pageNumbers = e.target.checked; saveMe(); };
+function openExport() {
+  if (!pages.length) return;
+  $('#fname').value = safeName(currentDoc.name);
+  $('#pdfPw').value = ''; setStatus('');
+  syncSheet(); $('#sheet').hidden = false;
+}
+$('#openExport').onclick = openExport;
+$('#sheetClose').onclick = () => $('#sheet').hidden = true;
+$('#sheet').addEventListener('click', e => { if (e.target.id === 'sheet') $('#sheet').hidden = true; });
+$('#goSig').onclick = () => { $('#sheet').hidden = true; openProfile('sig'); };
+function setStatus(msg, err) { const s = $('#status'); s.textContent = msg; s.className = 'status' + (err ? ' err' : ''); }
+let built = null;
+const exportKey = () => JSON.stringify([me.settings, $('#fname').value.trim(), $('#wmText').value, $('#pdfPw').value, (me.signature || '').length, pages.map(p => [p.id, p.quad, p.rot, p.filter])]);
+async function buildPdf() {
+  const key = exportKey();
+  if (built && built.key === key) return built;
+  const s = me.settings, { jsPDF } = window.jspdf, [maxDim, q] = QUAL[s.quality], m = +s.margin;
+  const wm = $('#wmText').value.trim(), pw = $('#pdfPw').value, n = pages.length;
+  const sig = me.signature && s.sigWhere !== 'none' ? me.signature : null;
+  let doc;
+  for (let i = 0; i < n; i++) {
+    setStatus(`Building page ${i + 1} of ${n}…`); await tick();
+    const p = pages[i], c = I.render(p, p.src, maxDim), iw = c.width, ih = c.height;
+    let pw0, ph;
+    if (s.size === 'fit') { pw0 = 595.28; ph = (pw0 - 2 * m) * ih / iw + 2 * m; }
+    else {
+      [pw0, ph] = SIZES[s.size];
+      if (s.orient === 'landscape' || (s.orient === 'auto' && iw > ih)) [pw0, ph] = [ph, pw0];
+    }
+    const sc = Math.min((pw0 - 2 * m) / iw, (ph - 2 * m) / ih), dw = iw * sc, dh = ih * sc;
+    const orientation = pw0 > ph ? 'l' : 'p';
+    if (!doc) {
+      const opts = { unit: 'pt', format: [pw0, ph], orientation, compress: true };
+      if (pw) opts.encryption = { userPassword: pw, ownerPassword: pw, userPermissions: ['print', 'modify', 'copy', 'annot-forms'] };
+      doc = new jsPDF(opts);
+    } else doc.addPage([pw0, ph], orientation);
+    doc.addImage(c.toDataURL('image/jpeg', q), 'JPEG', (pw0 - dw) / 2, (ph - dh) / 2, dw, dh, undefined, 'FAST');
+    if (wm) {
+      const fs = Math.min(pw0, ph) / Math.max(4, wm.length * .62);
+      doc.saveGraphicsState();
+      try { doc.setGState(new doc.GState({ opacity: .16 })); } catch (e) {}
+      doc.setFont('helvetica', 'bold'); doc.setFontSize(fs); doc.setTextColor(35, 64, 214);
+      const w = doc.getTextWidth(wm), a = Math.PI / 4;
+      doc.text(wm, pw0 / 2 - (w / 2) * Math.cos(a) + fs * .25, ph / 2 + (w / 2) * Math.sin(a) + fs * .25, { angle: 45 });
+      doc.restoreGraphicsState();
+    }
+    if (s.pageNumbers) { doc.setFont('helvetica', 'normal'); doc.setFontSize(9); doc.setTextColor(110, 116, 140); doc.text(`${i + 1} / ${n}`, pw0 / 2, ph - Math.max(12, m * .45), { align: 'center' }); }
+    if (sig && (s.sigWhere === 'every' || i === n - 1)) {
+      const sw = Math.min(pw0 * .3, 170), sh = sw * (me.sigH || 1) / (me.sigW || 3), edge = Math.max(m, 26);
+      const x = s.sigPos === 'bl' ? edge : s.sigPos === 'bc' ? (pw0 - sw) / 2 : pw0 - edge - sw;
+      const y = ph - edge - sh - (s.pageNumbers ? 10 : 0);
+      doc.addImage(sig, 'PNG', x, y, sw, sh);
+    }
+  }
+  const title = safeName($('#fname').value || currentDoc.name);
+  doc.setProperties({ title, author: me.name, creator: 'Stackscan' });
+  const blob = doc.output('blob');
+  built = { key, file: new File([blob], title + '.pdf', { type: 'application/pdf' }), mb: (blob.size / 1048576).toFixed(blob.size > 1048576 ? 1 : 2) };
+  return built;
+}
+async function runExport(mode) {
+  if (!pages.length) return;
+  if (!window.jspdf) return setStatus('The PDF engine didn’t load. Reload the app and try again.', true);
+  const btns = [$('#doExport'), $('#doShare')]; btns.forEach(b => b.disabled = true);
+  const wasReady = built && built.key === exportKey();
+  try {
+    const { file, mb } = await buildPdf();
+    const info = `${file.name} · ${plural(pages.length, 'page')} · ${mb} MB${$('#pdfPw').value ? ' · password protected' : ''}`;
+    if (mode === 'share') {
+      try { await navigator.share({ files: [file], title: file.name }); setStatus(`Shared ${info}`); }
+      catch (err) {
+        if (err && err.name === 'AbortError') setStatus('Sharing cancelled.');
+        else if (!wasReady) setStatus(`PDF ready (${mb} MB). Tap Share again to send it.`);
+        else setStatus('This device couldn’t share the file. Use Save PDF instead.', true);
+      }
+    } else { downloadBlob(file, file.name); setStatus(`Saved ${info}. Check your Downloads folder.`); }
+  } catch (e) {
+    console.error(e);
+    setStatus('Something went wrong while building the PDF. Try Balanced or Compact quality.', true);
+  } finally { btns.forEach(b => b.disabled = false); }
+}
+$('#doExport').onclick = () => runExport('save');
+$('#doShare').onclick = () => runExport('share');
+
+/* ---------- text extraction (OCR) ---------- */
+const TESS = 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';
+function loadTesseract() {
+  if (window.Tesseract) return Promise.resolve();
+  return new Promise((res, rej) => { const s = h('script', { src: TESS }); s.onload = res; s.onerror = () => rej(new Error('load')); document.head.append(s); });
+}
+function openOcr() {
+  if (!pages.length) return;
+  $('#ocrLang').value = me.settings.ocrLang || 'eng';
+  const has = !!(currentDoc.text || '').trim();
+  $('#ocrOut').hidden = !has; $('#ocrText').value = currentDoc.text || '';
+  $('#ocrCopy').hidden = $('#ocrSave').hidden = !has;
+  $('#ocrStart').lastChild.textContent = has ? 'Extract text again' : 'Extract text from all pages';
+  $('#ocrProg').hidden = true; $('#ocrMsg').textContent = '';
+  $('#ocrSheet').hidden = false;
+}
+$('#ocrLang').onchange = e => { me.settings.ocrLang = e.target.value; saveMe(); };
+$('#ocrClose').onclick = () => $('#ocrSheet').hidden = true;
+$('#ocrSheet').addEventListener('click', e => { if (e.target.id === 'ocrSheet') $('#ocrSheet').hidden = true; });
+$('#ocrStart').onclick = async () => {
+  const btn = $('#ocrStart'), bar = $('#ocrBar'), st = $('#ocrStatus'), d = currentDoc, list = pages.slice(), n = list.length;
+  btn.disabled = true; $('#ocrProg').hidden = false; bar.style.width = '2%'; $('#ocrMsg').textContent = '';
+  st.textContent = 'Loading the text reader…';
+  let worker, i = 0;
+  try {
+    await loadTesseract();
+    st.textContent = 'Downloading language data (first time only)…';
+    worker = await Tesseract.createWorker($('#ocrLang').value, 1, {
+      logger: m => { if (m.status === 'recognizing text') { bar.style.width = Math.round(((i + m.progress) / n) * 100) + '%'; st.textContent = `Reading page ${i + 1} of ${n}…`; } }
+    });
+    const out = [];
+    for (i = 0; i < n; i++) {
+      const p = list[i];
+      const c = I.render(p, p.src, 2000, { filter: p.filter === 'original' ? 'gray' : p.filter });
+      const { data } = await worker.recognize(c);
+      out.push(n > 1 ? `--- Page ${i + 1} ---\n${data.text.trim()}` : data.text.trim());
+    }
+    const text = out.join('\n\n');
+    d.text = text; await DB.put('docs', d);
+    $('#ocrText').value = text; $('#ocrOut').hidden = false; $('#ocrCopy').hidden = $('#ocrSave').hidden = false;
+    bar.style.width = '100%'; st.textContent = text.replace(/---.*---/g, '').trim() ? `Done. Read ${plural(n, 'page')}.` : 'Done, but no text was found. Try a sharper photo or another language.';
+    updateDocHeader();
+  } catch (e) {
+    $('#ocrProg').hidden = true;
+    $('#ocrMsg').className = 'status err';
+    $('#ocrMsg').textContent = navigator.onLine ? 'Couldn’t read the text. Try again, or choose a different language.' : 'Text extraction needs an internet connection the first time you use each language. Connect and try again.';
+  } finally { btn.disabled = false; if (worker) worker.terminate(); }
+};
+let ocrSaveT;
+$('#ocrText').addEventListener('input', () => { clearTimeout(ocrSaveT); ocrSaveT = setTimeout(() => { if (currentDoc) { currentDoc.text = $('#ocrText').value; DB.put('docs', currentDoc); } }, 600); });
+$('#ocrCopy').onclick = async () => { $('#ocrMsg').className = 'status'; $('#ocrMsg').textContent = (await copyText($('#ocrText').value, $('#ocrText'))) ? 'Text copied.' : 'Text selected. Use your device’s Copy.'; };
+$('#ocrSave').onclick = () => downloadBlob(new Blob([$('#ocrText').value], { type: 'text/plain;charset=utf-8' }), safeName(currentDoc.name) + '.txt');
+
+/* ---------- profile ---------- */
+async function openProfile(focus) {
+  if (curView !== 'profileView') navPush();
+  show('profileView');
+  setAvatar($('#profAvatar'), me);
+  $('#profName').textContent = me.name;
+  $('#profSince').textContent = `${me.email ? me.email + ' · ' : ''}Member since ${new Date(me.createdAt).toLocaleDateString(undefined, { month: 'long', year: 'numeric' })}`;
+  $('#pfName').value = me.name; $('#pfEmail').value = me.email || ''; $('#detailsMsg').hidden = true;
+  const s = me.settings;
+  $('#setFilter').value = s.filter; $('#setAutocrop').checked = !!s.autocrop; $('#setSize').value = s.size; $('#setQuality').value = s.quality;
+  $('#setPageNums').checked = !!s.pageNumbers; $('#setAutolock').value = String(s.autolock || 0);
+  const th = document.querySelector(`input[name="theme"][value="${s.theme}"]`); if (th) th.checked = true;
+  $('#bioRow').hidden = !(await bioAvailable); $('#setBio').checked = !!me.credId;
+  $('#backupMsg').textContent = '';
+  refreshSig(); $('#sigDraw').hidden = true; $('#sigView').hidden = false;
+  const all = await DB.byIndex('docs', 'userId', me.id);
+  $('#stDocs').textContent = all.length; $('#stPages').textContent = all.reduce((a, d) => a + d.pageIds.length, 0);
+  try { const est = await navigator.storage.estimate(); $('#stSpace').textContent = fmtBytes(est.usage || 0); } catch (e) { $('#stSpace').textContent = '–'; }
+  if (focus === 'sig') { startSig(); $('#sigPad').scrollIntoView({ block: 'center' }); }
+}
+$('#profBack').onclick = () => history.back();
+$('#avatarEdit').onclick = () => $('#avatarInput').click();
+$('#avatarInput').onchange = async e => {
+  const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+  try {
+    const src = await canvasFromBlob(f, 1200), side = Math.min(src.width, src.height), c = I.mk(256, 256);
+    c.getContext('2d').drawImage(src, (src.width - side) / 2, (src.height - side) / 2, side, side, 0, 0, 256, 256);
+    me.avatar = c.toDataURL('image/jpeg', .85); await saveMe();
+    setAvatar($('#profAvatar'), me); toast('Profile photo updated');
+  } catch (err) { toast('That image couldn’t be opened. Try a JPG or PNG.'); }
+};
+$('#detailsForm').onsubmit = async e => {
+  e.preventDefault();
+  const n = $('#pfName').value.trim(); if (!n) return;
+  me.name = n; me.email = $('#pfEmail').value.trim(); await saveMe();
+  $('#profName').textContent = me.name; setAvatar($('#profAvatar'), me); $('#detailsMsg').hidden = false;
+};
+const bindSetting = (id, key, conv = v => v, prop = 'value') => $(id).addEventListener('change', e => { me.settings[key] = conv(e.target[prop]); saveMe(); });
+bindSetting('#setFilter', 'filter'); bindSetting('#setSize', 'size'); bindSetting('#setQuality', 'quality');
+bindSetting('#setAutocrop', 'autocrop', Boolean, 'checked'); bindSetting('#setPageNums', 'pageNumbers', Boolean, 'checked');
+bindSetting('#setAutolock', 'autolock', Number);
+$$('input[name="theme"]').forEach(i => i.addEventListener('change', () => { me.settings.theme = i.value; applyTheme(i.value); saveMe(); }));
+$('#setBio').onchange = async e => {
+  if (e.target.checked) {
+    try { me.credId = await bioRegister(me); await saveMe(); toast('Fingerprint / face unlock is on'); }
+    catch (err) { e.target.checked = false; toast('Couldn’t turn it on. Make sure your device has a screen lock set up.', 4000); }
+  } else { me.credId = null; await saveMe(); toast('Fingerprint / face unlock is off'); }
+};
+$('#chgPwBtn').onclick = async () => {
+  const r = await ask({ title: 'Change password', ok: 'Change password',
+    fields: [{ label: 'Current password', type: 'password', autocomplete: 'current-password' }, { label: 'New password', type: 'password', autocomplete: 'new-password' }, { label: 'Confirm new password', type: 'password', autocomplete: 'new-password' }],
+    validate: async v => !(await checkSecret(v[0], me.pw)) ? 'Your current password isn’t right.' : v[1].length < 6 ? 'Use at least 6 characters.' : v[1] !== v[2] ? 'The new passwords don’t match.' : '' });
+  if (!r) return;
+  me.pw = await makeSecret(r[1]); await saveMe(); toast('Password changed');
+};
+$('#newCodeBtn').onclick = async () => {
+  const r = await ask({ title: 'Make a new recovery code', message: 'Your old code will stop working.', ok: 'Continue',
+    fields: [{ label: 'Password', type: 'password', autocomplete: 'current-password' }], validate: async v => (await checkSecret(v[0], me.pw)) ? '' : 'That password isn’t right.' });
+  if (!r) return;
+  const code = await setRecovery(me); await saveMe();
+  await ask({ title: 'Your new recovery code', message: 'Keep it somewhere safe. You’ll need it if you forget your password.', extra: codeBlock(code), ok: 'I saved it', cancel: null });
+};
+$('#lockNow').onclick = () => lock();
+$('#signOut').onclick = async () => { const ok = await ask({ title: 'Sign out?', message: 'Your documents stay on this device. Sign in again to see them.', ok: 'Sign out' }); if (ok) signOut(); };
+$('#delAccount').onclick = async () => {
+  const r = await ask({ title: 'Delete your account?', message: 'This removes your account and all its documents from this device. Save a backup first if you want to keep them.', ok: 'Delete account', danger: true,
+    fields: [{ label: 'Password', type: 'password', autocomplete: 'current-password' }], validate: async v => (await checkSecret(v[0], me.pw)) ? '' : 'That password isn’t right.' });
+  if (!r) return;
+  for (const d of await DB.byIndex('docs', 'userId', me.id)) await deleteDocData(d);
+  await DB.del('users', me.id);
+  currentDoc = null; pages = [];
+  toast('Account deleted'); signOut();
+};
+
+/* signature pad */
+const pad = $('#sigPad'), px = pad.getContext('2d');
+let drawing = false, last = null, inked = false;
+function refreshSig() {
+  const pv = $('#sigPreview'); pv.textContent = '';
+  if (me.signature) pv.append(h('img', { src: me.signature, alt: 'Your signature' })); else pv.textContent = 'No signature yet';
+  $('#sigRemove').hidden = !me.signature;
+  $('#sigRedo').lastChild.textContent = me.signature ? 'Draw new signature' : 'Draw signature';
+}
+function startSig() { px.clearRect(0, 0, pad.width, pad.height); inked = false; $('#sigView').hidden = true; $('#sigDraw').hidden = false; }
+const padPt = e => { const r = pad.getBoundingClientRect(); return [(e.clientX - r.left) * pad.width / r.width, (e.clientY - r.top) * pad.height / r.height]; };
+pad.addEventListener('pointerdown', e => { drawing = true; last = padPt(e); pad.setPointerCapture(e.pointerId); px.fillStyle = '#13227A'; px.beginPath(); px.arc(last[0], last[1], 2.4, 0, Math.PI * 2); px.fill(); inked = true; e.preventDefault(); });
+pad.addEventListener('pointermove', e => {
+  if (!drawing) return; const p = padPt(e);
+  px.strokeStyle = '#13227A'; px.lineWidth = 5; px.lineCap = 'round'; px.lineJoin = 'round';
+  px.beginPath(); px.moveTo(last[0], last[1]); px.lineTo(p[0], p[1]); px.stroke(); last = p;
+});
+['pointerup', 'pointercancel'].forEach(ev => pad.addEventListener(ev, () => drawing = false));
+$('#sigRedo').onclick = startSig;
+$('#sigClear').onclick = () => { px.clearRect(0, 0, pad.width, pad.height); inked = false; };
+$('#sigCancel').onclick = () => { $('#sigDraw').hidden = true; $('#sigView').hidden = false; };
+$('#sigRemove').onclick = async () => { me.signature = null; await saveMe(); refreshSig(); toast('Signature removed'); };
+$('#sigSave').onclick = async () => {
+  if (!inked) return toast('Draw your signature in the box first.');
+  const d = px.getImageData(0, 0, pad.width, pad.height).data;
+  let x0 = pad.width, y0 = pad.height, x1 = 0, y1 = 0;
+  for (let y = 0; y < pad.height; y++) for (let x = 0; x < pad.width; x++) if (d[(y * pad.width + x) * 4 + 3] > 10) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+  const padd = 10; x0 = Math.max(0, x0 - padd); y0 = Math.max(0, y0 - padd); x1 = Math.min(pad.width - 1, x1 + padd); y1 = Math.min(pad.height - 1, y1 + padd);
+  const c = I.mk(x1 - x0 + 1, y1 - y0 + 1); c.getContext('2d').drawImage(pad, x0, y0, c.width, c.height, 0, 0, c.width, c.height);
+  me.signature = c.toDataURL('image/png'); me.sigW = c.width; me.sigH = c.height; await saveMe();
+  $('#sigDraw').hidden = true; $('#sigView').hidden = false; refreshSig(); toast('Signature saved');
+};
+
+/* backup & restore */
+$('#backupBtn').onclick = async () => {
+  const msg = $('#backupMsg'); msg.className = 'status'; msg.textContent = 'Preparing backup…';
+  try {
+    const out = { app: 'stackscan', version: 2, exportedAt: new Date().toISOString(), profile: { name: me.name, email: me.email, avatar: me.avatar, signature: me.signature, sigW: me.sigW, sigH: me.sigH, settings: me.settings }, docs: [] };
+    for (const d of await DB.byIndex('docs', 'userId', me.id)) {
+      const pg = [];
+      for (const id of d.pageIds) { const r = await DB.get('pageStore', id); if (r) pg.push({ image: await blobToDataURL(r.blob), quad: r.quad, rot: r.rot, filter: r.filter, thumb: r.thumb, sample: r.sample }); }
+      out.docs.push({ name: d.name, createdAt: d.createdAt, updatedAt: d.updatedAt, starred: d.starred, text: d.text, sample: d.sample, pages: pg });
+    }
+    const blob = new Blob([JSON.stringify(out)], { type: 'application/json' });
+    downloadBlob(blob, `Stackscan backup ${new Date().toISOString().slice(0, 10)}.json`);
+    msg.textContent = `Saved a backup of ${plural(out.docs.length, 'document')} (${fmtBytes(blob.size)}).`;
+  } catch (e) { msg.className = 'status err'; msg.textContent = 'Couldn’t make the backup. Try again.'; }
+};
+$('#restoreBtn').onclick = () => $('#restoreInput').click();
+$('#restoreInput').onchange = async e => {
+  const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+  const msg = $('#backupMsg'); msg.className = 'status'; msg.textContent = 'Restoring…';
+  try {
+    const data = JSON.parse(await f.text());
+    if (data.app !== 'stackscan' || !Array.isArray(data.docs)) throw new Error('format');
+    let count = 0;
+    for (const bd of data.docs) {
+      const d = { id: newId(), userId: me.id, name: String(bd.name || 'Restored scan').slice(0, 120), createdAt: bd.createdAt || Date.now(), updatedAt: bd.updatedAt || Date.now(), starred: !!bd.starred, text: String(bd.text || ''), sample: !!bd.sample, pageIds: [], cover: null };
+      for (const bp of bd.pages || []) {
+        if (typeof bp.image !== 'string' || !bp.image.startsWith('data:image/')) continue;
+        const blob = await (await fetch(bp.image)).blob();
+        const rec = { id: newId(), docId: d.id, blob, quad: bp.quad, rot: +bp.rot || 0, filter: FNAME[bp.filter] ? bp.filter : 'magic', thumb: typeof bp.thumb === 'string' && bp.thumb.startsWith('data:image/') ? bp.thumb : null, sample: !!bp.sample };
+        if (!Array.isArray(rec.quad) || rec.quad.length !== 4) { const c = await canvasFromBlob(blob); rec.quad = I.fullQuad(c); }
+        await DB.put('pageStore', rec); d.pageIds.push(rec.id); if (!d.cover) d.cover = rec.thumb;
+      }
+      await DB.put('docs', d); count++;
+    }
+    if (data.profile && !me.signature && data.profile.signature) { me.signature = data.profile.signature; me.sigW = data.profile.sigW; me.sigH = data.profile.sigH; await saveMe(); refreshSig(); }
+    msg.textContent = `Restored ${plural(count, 'document')}. You’ll find them in your library.`;
+    openProfile();
+  } catch (err) { msg.className = 'status err'; msg.textContent = 'That file isn’t a Stackscan backup, or it’s damaged.'; }
+};
+
+/* ---------- navigation (system back button) ---------- */
+addEventListener('popstate', () => {
+  if (!me || isLocked) { navPush(); return; }
+  const overlayOpen = !$('#editor').hidden || !$('#sheet').hidden || !$('#ocrSheet').hidden || !$('#menu').hidden || !$('#modal').hidden;
+  if (overlayOpen) { closeOverlays(); navPush(); return; }
+  if (curView === 'docView') leaveDoc();
+  else if (curView === 'profileView') { if (currentDoc) { show('docView'); renderGrid(); } else showLibrary(); }
+});
+addEventListener('keydown', e => {
+  if (e.key !== 'Escape') return;
+  if (!$('#modal').hidden && modalCancel) modalCancel();
+  else if (!$('#editor').hidden) closeEditor();
+  else for (const id of ['#menu', '#sheet', '#ocrSheet', '#iosHint']) if (!$(id).hidden) { $(id).hidden = true; break; }
+});
+
+/* ---------- install ---------- */
+let installEvt = null;
+const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; $('#installBtn').hidden = false; });
+addEventListener('appinstalled', () => { $('#installBtn').hidden = true; toast('Stackscan installed. Open it from your home screen or app list.', 4000); });
+if (isIOS && !standalone) $('#installBtn').hidden = false;
+$('#installBtn').onclick = async () => {
+  if (installEvt) { installEvt.prompt(); await installEvt.userChoice; installEvt = null; $('#installBtn').hidden = true; }
+  else $('#iosHint').hidden = false;
+};
+$('#iosHintClose').onclick = () => $('#iosHint').hidden = true;
+if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});
+
+/* ---------- start ---------- */
+(async function boot() {
+  let users;
+  try { users = await DB.all('users'); }
+  catch (e) {
+    show('authView');
+    $('#authCard').append(h('h2', { text: 'Storage is blocked' }), h('p', { class: 'sub', text: 'Stackscan needs to save data on this device. Turn off private browsing or allow site data, then reload.' }));
+    return;
+  }
+  try { history.replaceState({ stackscan: 0 }, ''); } catch (e) {}
+  const sid = readSession(), u = sid && users.find(x => x.id === sid);
+  if (u) {
+    me = u; me.settings = { ...DEFAULTS, ...(me.settings || {}) };
+    applyTheme(me.settings.theme);
+    if (+me.settings.autolock > 0) { isLocked = true; appReady = false; viewBeforeLock = 'libraryView'; renderAuth('locked', { user: me }); return; }
+    await signedIn(u, true);
+  } else renderAuth('auto');
+})();
+})();
