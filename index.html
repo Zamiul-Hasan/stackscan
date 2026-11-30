@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Stackscan PDF</title>
 <meta name="description" content="Scan documents with your camera and turn multiple images into one clean PDF.">
+<meta name="referrer" content="strict-origin-when-cross-origin">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#EDF0F6" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0D111D" media="(prefers-color-scheme: dark)">
@@ -95,7 +96,7 @@ textarea.input{resize:vertical;min-height:180px;line-height:1.5}
 .auth{min-height:100vh;min-height:100dvh;display:grid;place-items:center;padding-block:28px}
 .auth-wrap{width:min(420px,100%);display:flex;flex-direction:column;gap:18px}
 .auth-brand{display:flex;flex-direction:column;align-items:center;text-align:center;gap:10px}
-.auth-brand .mark{width:60px;height:60px}
+
 .auth-brand h1{font-family:var(--f-display);font-weight:800;font-size:34px;letter-spacing:-.03em;margin:0;line-height:1}
 .auth-brand p{margin:0;color:var(--muted);text-wrap:balance}
 .card{background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:22px;box-shadow:var(--shadow)}
@@ -128,7 +129,7 @@ textarea.input{resize:vertical;min-height:180px;line-height:1.5}
 .chip-btn svg{width:16px;height:16px}
 .chip-btn[aria-pressed="true"]{background:var(--hi);border-color:var(--hi);color:#1A1600}
 .docs{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:18px;padding-block:16px 130px}
-@media (max-width:420px){.docs{grid-template-columns:1fr 1fr;gap:14px}}
+@media (max-width:420px){.docs{grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}}
 .doc-card{display:flex;flex-direction:column;gap:8px;min-width:0}
 .cover{position:relative;display:block;width:100%;padding:0;border:0;background:var(--surface);border-radius:8px;aspect-ratio:3/4;max-width:100%;overflow:hidden;box-shadow:var(--shadow)}
 .cover img{position:absolute;inset:8px;width:calc(100% - 16px);height:calc(100% - 16px);object-fit:contain}
@@ -155,8 +156,8 @@ textarea.input{resize:vertical;min-height:180px;line-height:1.5}
 .banner{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;margin:12px 0 0;padding:10px 14px;border-radius:10px;background:var(--accent-soft);font-size:13.5px}
 .banner b{font-weight:600}
 .hint{font-size:13px;color:var(--muted);margin:14px 0 0}
-.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:18px;padding-block:14px 130px}
-@media (max-width:420px){.grid{grid-template-columns:1fr 1fr;gap:14px}}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));align-items:start;gap:18px;padding-block:14px 130px}
+@media (max-width:420px){.grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}}
 .card-p{position:relative;display:flex;flex-direction:column;gap:8px;min-width:0;user-select:none;-webkit-user-select:none}
 .thumb{position:relative;display:block;padding:0;border:0;background:var(--surface);border-radius:6px;aspect-ratio:3/4;max-width:100%;overflow:hidden;box-shadow:var(--shadow);cursor:grab}
 .thumb img{position:absolute;inset:8px;width:calc(100% - 16px);height:calc(100% - 16px);object-fit:contain;-webkit-user-drag:none}
@@ -165,7 +166,7 @@ textarea.input{resize:vertical;min-height:180px;line-height:1.5}
 .ftag{font-size:12px;color:var(--muted);flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding-left:4px}
 .icon-btn.del:hover{color:var(--danger)}
 .ghost-drag{opacity:.35}
-.add-tile{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;aspect-ratio:3/4;max-width:100%;border:1.5px dashed var(--line);border-radius:6px;background:transparent;color:var(--muted);font-weight:600;font-size:13.5px}
+.add-tile{min-width:0;width:100%;align-self:start;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;aspect-ratio:3/4;max-width:100%;border:1.5px dashed var(--line);border-radius:6px;background:transparent;color:var(--muted);font-weight:600;font-size:13.5px}
 .add-tile svg{width:28px;height:28px}
 .add-tile:hover{border-color:var(--accent);color:var(--accent)}
 .loading{grid-column:1/-1;color:var(--muted);font-family:var(--f-mono);font-size:12px;letter-spacing:.06em;padding:30px 0;text-align:center}
@@ -267,7 +268,119 @@ details.more[open] summary::after{content:"–"}
 .install-hint{position:fixed;left:50%;transform:translateX(-50%);top:calc(70px + env(safe-area-inset-top, 0px));z-index:30;width:min(420px, calc(100% - 32px));background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:14px 16px;box-shadow:var(--shadow);font-size:14px}
 .install-hint p{margin:0 0 10px}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
-@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+
+/* ================= Motion ================= */
+:root{--ease-out:cubic-bezier(.16,1,.3,1);--ease-spring:cubic-bezier(.34,1.56,.64,1);--ease-in:cubic-bezier(.4,0,1,1)}
+body{transition:background-color .35s ease,color .35s ease}
+@keyframes enterFwd{from{opacity:0;transform:translateX(28px)}}
+@keyframes enterBack{from{opacity:0;transform:translateX(-28px)}}
+@keyframes enterFade{from{opacity:0;transform:translateY(12px) scale(.99)}}
+.view.enter-fwd{animation:enterFwd .42s var(--ease-out) both}
+.view.enter-back{animation:enterBack .42s var(--ease-out) both}
+.view.enter-fade{animation:enterFade .5s var(--ease-out) both}
+@keyframes rise{from{opacity:0;transform:translateY(18px) scale(.97)}}
+.stagger{animation:rise .55s var(--ease-out) both;animation-delay:calc(var(--i,0) * 45ms + 60ms)}
+@keyframes popIn{0%{opacity:0;transform:scale(.6) rotate(-4deg)}60%{opacity:1;transform:scale(1.04) rotate(.5deg)}100%{transform:none}}
+.card-p.pop{animation:popIn .55s var(--ease-spring) both}
+
+/* buttons & cards: tactile feedback */
+.btn,.icon-btn,.chip-btn,.acct,.ed-btn,.chip,.avatar,.link{transition:transform .18s var(--ease-out),box-shadow .2s ease,background-color .2s ease,border-color .2s ease,color .2s ease}
+.btn:active:not(:disabled),.icon-btn:active,.chip-btn:active,.acct:active,.ed-btn:active,.chip:active{transform:scale(.95)}
+.btn.primary{background-image:linear-gradient(180deg,rgba(255,255,255,.14),rgba(255,255,255,0))}
+.cover,.thumb,.add-tile{transition:transform .28s var(--ease-out),box-shadow .28s ease,border-color .2s ease}
+@media (hover:hover){
+  .btn.primary:hover:not(:disabled){box-shadow:0 6px 18px color-mix(in srgb,var(--accent) 40%,transparent);transform:translateY(-1px)}
+  .cover:hover,.thumb:hover{transform:translateY(-4px);box-shadow:0 2px 4px rgba(19,26,47,.08),0 16px 32px rgba(19,26,47,.16)}
+  .acct:hover{transform:translateX(3px)}
+  .avatar:hover{box-shadow:0 0 0 3px var(--accent-soft),0 0 0 5px var(--accent)}
+}
+.star.pop svg{animation:starPop .45s var(--ease-spring)}
+@keyframes starPop{0%{transform:scale(.4) rotate(-30deg)}70%{transform:scale(1.35) rotate(8deg)}100%{transform:none}}
+
+/* sheets & dialogs */
+@keyframes fadeIn{from{opacity:0}}
+@keyframes fadeOut{to{opacity:0}}
+@keyframes sheetUp{from{transform:translateY(100%)}}
+@keyframes sheetDown{to{transform:translateY(100%)}}
+@keyframes dialogIn{from{opacity:0;transform:translateY(16px) scale(.96)}}
+@keyframes dialogOut{to{opacity:0;transform:translateY(10px) scale(.97)}}
+.sheet{animation:fadeIn .25s ease both;backdrop-filter:blur(3px);-webkit-backdrop-filter:blur(3px)}
+.sheet .panel{animation:sheetUp .45s var(--ease-out) both}
+.sheet.closing{animation:fadeOut .22s ease both}
+.sheet.closing .panel{animation:sheetDown .22s var(--ease-in) both}
+@media (min-width:700px){.sheet .panel{animation-name:dialogIn;animation-duration:.38s}.sheet.closing .panel{animation-name:dialogOut}}
+.modal .panel{animation-name:dialogIn;animation-duration:.38s}
+.modal.closing .panel{animation-name:dialogOut}
+@keyframes toastIn{from{opacity:0;transform:translate(-50%,16px) scale(.96)}}
+.toast{animation:toastIn .35s var(--ease-spring) both}
+.dock:not([hidden]) .btn{animation:rise .5s var(--ease-out) both}
+.dock:not([hidden]) .btn + .btn{animation-delay:.06s}
+.editor{animation:fadeIn .25s ease both}
+.ed-foot{animation:rise .4s var(--ease-out) both}
+#edPreview:not([hidden]){animation:enterFade .45s var(--ease-out) both}
+
+/* scan button pulse when the library is empty */
+.btn.pulse{position:relative}
+.btn.pulse::after{content:"";position:absolute;inset:-4px;border-radius:inherit;border:2px solid var(--accent);animation:ring 1.8s var(--ease-out) infinite;pointer-events:none}
+@keyframes ring{from{opacity:.7;transform:scale(.96)}to{opacity:0;transform:scale(1.18)}}
+
+/* progress bars shimmer */
+.progress i{background:linear-gradient(90deg,var(--accent),color-mix(in srgb,var(--accent) 55%,#fff),var(--accent));background-size:200% 100%;animation:shimmer 1.2s linear infinite;transition:width .35s var(--ease-out)}
+@keyframes shimmer{to{background-position:-200% 0}}
+.status.ok{color:var(--ok);display:flex;align-items:center;gap:8px}
+.done-check svg{width:22px;height:22px;flex:none;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+.done-check circle{stroke-dasharray:64;stroke-dashoffset:64;animation:draw .5s var(--ease-out) forwards}
+.done-check path{stroke-dasharray:16;stroke-dashoffset:16;animation:draw .35s .35s var(--ease-out) forwards}
+@keyframes draw{to{stroke-dashoffset:0}}
+
+/* loading skeletons */
+.skel{aspect-ratio:3/4;border-radius:6px;background:linear-gradient(100deg,var(--surface) 30%,color-mix(in srgb,var(--surface) 70%,var(--line)) 50%,var(--surface) 70%);background-size:300% 100%;animation:skel 1.3s ease-in-out infinite}
+@keyframes skel{from{background-position:100% 0}to{background-position:-100% 0}}
+
+/* scanning placeholder card */
+.thumb.scanning{background:var(--surface);cursor:default;background-image:repeating-linear-gradient(180deg,transparent 0 18px,color-mix(in srgb,var(--line) 70%,transparent) 18px 20px);background-size:70% 100%;background-repeat:no-repeat;background-position:center}
+.beam{position:absolute;left:6%;right:6%;top:8%;height:3px;border-radius:3px;background:var(--hi);box-shadow:0 0 14px 4px color-mix(in srgb,var(--hi) 60%,transparent),0 0 40px 10px color-mix(in srgb,var(--hi) 25%,transparent);animation:beam 1.6s ease-in-out infinite alternate}
+@keyframes beam{from{top:6%}to{top:92%}}
+.scanning-card .ftag{color:var(--accent);font-weight:600}
+
+/* sign-in hero: a page being scanned, with sheets drifting behind */
+.hero-scan{position:relative;width:150px;height:150px;display:grid;place-items:center;margin-bottom:4px}
+.doc-art{position:relative;width:84px;height:108px;border-radius:8px;background:var(--surface);box-shadow:0 2px 4px rgba(19,26,47,.08),0 18px 40px color-mix(in srgb,var(--accent) 28%,transparent);padding:16px 12px;display:flex;flex-direction:column;gap:8px;overflow:hidden;animation:docIn .8s var(--ease-spring) both}
+.doc-art i{display:block;height:5px;border-radius:3px;background:color-mix(in srgb,var(--accent) 22%,var(--line));transform-origin:left;animation:lineIn .5s var(--ease-out) both}
+.doc-art i:nth-child(1){width:70%;background:var(--accent);animation-delay:.35s}
+.doc-art i:nth-child(2){width:95%;animation-delay:.45s}.doc-art i:nth-child(3){width:85%;animation-delay:.52s}
+.doc-art i:nth-child(4){width:92%;animation-delay:.59s}.doc-art i:nth-child(5){width:60%;animation-delay:.66s}
+.doc-art i:nth-child(6){width:40%;margin-top:auto;align-self:flex-end;background:var(--hi);animation-delay:.73s}
+.doc-art .beam{left:0;right:0;animation-delay:.9s;animation-duration:1.8s}
+@keyframes docIn{from{opacity:0;transform:translateY(24px) rotate(-6deg) scale(.85)}}
+@keyframes lineIn{from{transform:scaleX(0)}}
+.float{position:absolute;width:62px;height:80px;border-radius:7px;background:var(--accent-soft);border:1px solid color-mix(in srgb,var(--accent) 20%,transparent)}
+.f1{left:4px;top:26px;transform:rotate(-14deg);animation:drift1 6s ease-in-out infinite}
+.f2{right:2px;top:18px;transform:rotate(12deg);animation:drift2 7s ease-in-out infinite;background:color-mix(in srgb,var(--hi) 35%,var(--surface))}
+.f3{left:44px;bottom:-4px;width:52px;height:40px;transform:rotate(6deg);animation:drift1 8s -2s ease-in-out infinite;opacity:.7}
+@keyframes drift1{50%{transform:translate(-6px,-8px) rotate(-18deg)}}
+@keyframes drift2{50%{transform:translate(6px,-10px) rotate(16deg)}}
+.auth-brand h1{animation:rise .6s .15s var(--ease-out) both}
+.auth-brand p{animation:rise .6s .25s var(--ease-out) both}
+.auth .card{animation:rise .7s .32s var(--ease-out) both}
+.auth-note{animation:fadeIn .8s .6s ease both}
+.doc-art.sm{width:64px;height:82px;padding:12px 10px;gap:6px;margin:0 auto 16px;animation-duration:.6s}
+.doc-art.sm i{height:4px}
+
+/* Google button */
+.gbtn{display:flex;justify-content:center;min-height:44px;margin-bottom:4px;animation:fadeIn .4s ease both}
+.gbtn-skel{display:flex;align-items:center;justify-content:center;gap:10px;width:100%;height:44px;border:1px solid var(--line);border-radius:999px;color:var(--muted);font-size:14px;font-weight:600}
+.g-dot{width:16px;height:16px;border-radius:50%;background:conic-gradient(#4285F4 0 25%,#34A853 0 50%,#FBBC05 0 75%,#EA4335 0);animation:spin 1s linear infinite;-webkit-mask:radial-gradient(circle,transparent 4px,#000 5px);mask:radial-gradient(circle,transparent 4px,#000 5px)}
+@keyframes spin{to{transform:rotate(1turn)}}
+.g-logo{display:inline-block;width:14px;height:14px;border-radius:50%;margin-right:7px;vertical-align:-2px;background:conic-gradient(#4285F4 0 25%,#34A853 0 50%,#FBBC05 0 75%,#EA4335 0)}
+
+/* profile header glow */
+.p-head .avatar.lg{box-shadow:0 0 0 4px var(--bg),0 0 0 6px color-mix(in srgb,var(--accent) 40%,transparent);animation:popIn .6s var(--ease-spring) both}
+.tile{animation:rise .5s var(--ease-out) both}
+.tile:nth-child(2){animation-delay:.06s}.tile:nth-child(3){animation-delay:.12s}
+.sect{animation:rise .55s .1s var(--ease-out) both}
+
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;animation:none!important}}
 </style>
 </head>
 <body>
@@ -298,7 +411,10 @@ details.more[open] summary::after{content:"–"}
 <section class="view auth wrap" id="authView" hidden>
   <div class="auth-wrap">
     <div class="auth-brand">
-      <svg class="mark" aria-hidden="true"><use href="#i-mark"/></svg>
+      <div class="hero-scan" aria-hidden="true">
+        <span class="float f1"></span><span class="float f2"></span><span class="float f3"></span>
+        <div class="doc-art"><i></i><i></i><i></i><i></i><i></i><i></i><span class="beam"></span></div>
+      </div>
       <h1>Stackscan</h1>
       <p>Scan documents, clean them up and share them as PDF.</p>
     </div>
@@ -436,13 +552,15 @@ details.more[open] summary::after{content:"–"}
 
     <div class="sect">
       <h3>Security</h3>
+      <div class="row-set" id="gRow" hidden><div class="lbl"><b><span class="g-logo" aria-hidden="true"></span>Google account</b><small id="gHelp"></small></div>
+        <button class="btn" id="gBtn">Connect</button></div>
       <div class="row-set" id="bioRow" hidden><div class="lbl"><b>Fingerprint / face unlock</b><small>Sign in with your device’s screen lock</small></div>
         <label class="toggle"><input type="checkbox" id="setBio" aria-label="Fingerprint or face unlock"><span></span></label></div>
       <div class="row-set"><div class="lbl"><b>Auto-lock</b><small>Ask for your password after inactivity</small></div>
         <select class="select" id="setAutolock"><option value="0">Never</option><option value="1">After 1 min</option><option value="5">After 5 min</option><option value="15">After 15 min</option><option value="60">After 1 hour</option></select></div>
-      <div class="row-set"><div class="lbl"><b>Password</b><small>Change the password for this account</small></div>
+      <div class="row-set"><div class="lbl"><b>Password</b><small id="pwHelp">Change the password for this account</small></div>
         <button class="btn" id="chgPwBtn">Change</button></div>
-      <div class="row-set"><div class="lbl"><b>Recovery code</b><small>Make a new code if you lost the old one</small></div>
+      <div class="row-set" id="codeRow"><div class="lbl"><b>Recovery code</b><small>Make a new code if you lost the old one</small></div>
         <button class="btn" id="newCodeBtn">New code</button></div>
       <div class="row-set"><div class="lbl"><b>Lock now</b></div>
         <button class="btn" id="lockNow"><svg><use href="#i-lock"/></svg>Lock</button></div>
@@ -584,6 +702,7 @@ details.more[open] summary::after{content:"–"}
       <button class="btn" id="doShare" hidden><svg><use href="#i-share"/></svg>Share</button>
       <button class="btn primary" id="doExport"><svg><use href="#i-down"/></svg>Save PDF</button>
     </div>
+    <div class="progress" id="expProg" hidden><i id="expBar"></i></div>
     <div class="status" id="status" role="status"></div>
   </div>
 </div>
@@ -650,6 +769,7 @@ details.more[open] summary::after{content:"–"}
   <button class="btn" id="iosHintClose">Got it</button>
 </div>
 
+<script src="js/config.js"></script>
 <script src="vendor/jspdf.umd.min.js"></script>
 <script src="vendor/Sortable.min.js"></script>
 <script src="js/imaging.js"></script>

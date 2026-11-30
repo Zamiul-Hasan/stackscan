@@ -32,7 +32,7 @@ const fmtDate = t => { const d = new Date(t); return d.toLocaleDateString(undefi
 const fmtBytes = b => b < 1048576 ? Math.max(1, Math.round(b / 1024)) + ' KB' : (b / 1048576).toFixed(b < 10485760 ? 1 : 0) + ' MB';
 const initials = n => (n || '?').trim().split(/\s+/).slice(0, 2).map(w => w[0]).join('').toUpperCase();
 const safeName = s => (s || 'Scan').trim().replace(/\s*[\\/:*?"<>|]+\s*/g, ' ').replace(/\s+/g, ' ').replace(/\.pdf$/i, '').slice(0, 120) || 'Scan';
-const defaultDocName = (prefix = 'Scan') => `${prefix} ${new Date().toLocaleString(undefined, { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })}`;
+const defaultDocName = (prefix = 'Scan') => `${prefix} ${new Date().toLocaleString(undefined, { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }).replace(/:/g, '.')}`;
 function setAvatar(el, user) {
   el.textContent = '';
   if (user && user.avatar) el.append(h('img', { src: user.avatar, alt: '' }));
@@ -84,9 +84,9 @@ function ask({ title, message = '', fields = [], ok = 'OK', cancel = 'Cancel', d
     const okB = $('#modalOk'); okB.textContent = ok; okB.className = 'btn ' + (danger ? 'danger solid' : 'primary'); okB.disabled = false;
     $('#modalCancel').textContent = cancel || ''; $('#modalCancel').hidden = !cancel;
     const err = $('#modalErr'); err.hidden = true;
-    $('#modal').hidden = false;
+    openSheet('#modal');
     setTimeout(() => { (inputs[0] || okB).focus(); if (inputs[0]) inputs[0].select(); }, 60);
-    const done = v => { $('#modal').hidden = true; $('#modalForm').onsubmit = null; $('#modalCancel').onclick = null; modalCancel = null; resolve(v); };
+    const done = v => { closeSheet('#modal'); $('#modalForm').onsubmit = null; $('#modalCancel').onclick = null; modalCancel = null; resolve(v); };
     modalCancel = () => done(null);
     $('#modalForm').onsubmit = async e => {
       e.preventDefault();
@@ -102,17 +102,26 @@ function ask({ title, message = '', fields = [], ok = 'OK', cancel = 'Cancel', d
   });
 }
 let modalCancel = null;
+const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+function openSheet(sel) { const el = $(sel); el.classList.remove('closing'); el.hidden = false; }
+function closeSheet(sel, instant) {
+  const el = $(sel);
+  if (el.hidden) return;
+  if (instant || reducedMotion()) { el.classList.remove('closing'); el.hidden = true; return; }
+  el.classList.add('closing');
+  setTimeout(() => { if (el.classList.contains('closing')) { el.hidden = true; el.classList.remove('closing'); } }, 230);
+}
 function showMenu(title, items) {
   $('#menuTitle').textContent = title;
   const list = $('#menuList'); list.textContent = '';
   for (const it of items) {
     const b = h('button', { class: it.danger ? 'danger' : '', html: it.icon ? icon(it.icon) : '' }, it.label);
-    b.onclick = () => { $('#menu').hidden = true; it.fn(); };
+    b.onclick = () => { closeSheet('#menu'); it.fn(); };
     list.append(b);
   }
-  $('#menu').hidden = false;
+  openSheet('#menu');
 }
-$('#menu').addEventListener('click', e => { if (e.target.id === 'menu') $('#menu').hidden = true; });
+$('#menu').addEventListener('click', e => { if (e.target.id === 'menu') closeSheet('#menu'); });
 
 /* ---------- storage (IndexedDB) ---------- */
 const DB = (() => {
@@ -184,6 +193,72 @@ async function bioCheck(user) {
   if (!a) throw new Error('no assertion');
 }
 
+/* ---------- Google sign-in (Google Identity Services) ---------- */
+const GCID = ((window.STACKSCAN_CONFIG || {}).googleClientId || '').trim();
+let gsiP = null, googleCtx = null;
+const isDark = () => { const t = document.documentElement.getAttribute('data-theme'); return t ? t === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches; };
+function loadGsi() {
+  if (!GCID) return Promise.reject(new Error('not configured'));
+  return gsiP ||= new Promise((res, rej) => {
+    const sc = h('script', { src: 'https://accounts.google.com/gsi/client', async: true });
+    sc.onload = () => {
+      try { google.accounts.id.initialize({ client_id: GCID, callback: r => onGoogleCredential(r), ux_mode: 'popup', auto_select: false, cancel_on_tap_outside: true }); res(); }
+      catch (e) { gsiP = null; rej(e); }
+    };
+    sc.onerror = () => { gsiP = null; sc.remove(); rej(new Error('load')); };
+    document.head.append(sc);
+  });
+}
+function parseJwt(t) {
+  const p = t.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
+  return JSON.parse(decodeURIComponent(escape(atob(p + '==='.slice((p.length + 3) % 4)))));
+}
+// Renders the official Google button. ctx: { intent: 'auth' | 'match' | 'link', user?, err?, remember? }
+function googleButton(ctx) {
+  if (!GCID) return null;
+  const wrap = h('div', { class: 'gbtn' }, h('div', { class: 'gbtn-skel' }, h('span', { class: 'g-dot' }), 'Loading Google sign-in…'));
+  loadGsi().then(() => {
+    googleCtx = ctx;
+    requestAnimationFrame(() => {
+      wrap.textContent = '';
+      google.accounts.id.renderButton(wrap, { type: 'standard', theme: isDark() ? 'filled_black' : 'outline', size: 'large', text: 'continue_with', shape: 'pill', logo_alignment: 'center', width: Math.max(220, Math.min(400, Math.round(wrap.clientWidth || 320))) });
+    });
+  }).catch(() => { wrap.textContent = ''; wrap.append(h('p', { class: 'help', style: 'text-align:center', text: 'Google sign-in needs an internet connection.' })); });
+  return wrap;
+}
+async function pictureData(url) {
+  if (!url) return null;
+  try { const r = await fetch(url.replace(/=s\d+-c$/, '=s256-c')); if (!r.ok) throw new Error('pic'); return await blobToDataURL(await r.blob()); }
+  catch (e) { return /^https:\/\//.test(url) ? url : null; }
+}
+async function onGoogleCredential(resp) {
+  const ctx = googleCtx || { intent: 'auth' };
+  const fail = msg => { if (ctx.err) showErr(ctx.err, msg); else toast(msg, 4500); };
+  let p;
+  try { p = parseJwt(resp.credential); } catch (e) { return fail('Google sign-in didn’t finish. Try again.'); }
+  if (p.aud !== GCID || !/^(https:\/\/)?accounts\.google\.com$/.test(p.iss) || p.exp * 1000 < Date.now()) return fail('Google sign-in couldn’t be confirmed. Try again.');
+  const users = await DB.all('users');
+  const gInfo = { sub: p.sub, email: p.email || '', picture: p.picture || '' };
+  if (ctx.intent === 'link') {
+    if (users.some(u => u.google && u.google.sub === p.sub && u.id !== me.id)) return fail('That Google account is already used by another account on this device.');
+    me.google = gInfo; if (!me.email) me.email = gInfo.email;
+    if (!me.avatar) me.avatar = await pictureData(p.picture);
+    await saveMe(); if (modalCancel) modalCancel(); toast('Google account connected'); openProfile(); return;
+  }
+  if (ctx.intent === 'match') {
+    if (!ctx.user.google || ctx.user.google.sub !== p.sub) return fail(`That’s a different Google account. Use ${ctx.user.google ? ctx.user.google.email : 'the one connected to this account'}.`);
+    return signedIn(ctx.user, ctx.remember ? ctx.remember.checked : true);
+  }
+  let u = users.find(x => x.google && x.google.sub === p.sub);
+  if (!u) {
+    u = { id: newId(), name: p.name || p.given_name || gInfo.email.split('@')[0] || 'Google user', email: gInfo.email, avatar: await pictureData(p.picture),
+      createdAt: Date.now(), lastLogin: Date.now(), pw: null, rec: null, credId: null, signature: null, google: gInfo, settings: { ...DEFAULTS } };
+    await DB.put('users', u); await seedSample(u.id);
+    toast(`Welcome to Stackscan, ${u.name.split(' ')[0]}!`, 3000);
+  }
+  await signedIn(u, true);
+}
+
 /* ---------- session & views ---------- */
 let me = null, isLocked = false, viewBeforeLock = 'libraryView', appReady = false, curView = null;
 const SKEY = 'stackscan.session';
@@ -192,15 +267,23 @@ function readSession() { try { return localStorage.getItem(SKEY) || sessionStora
 function clearSession() { try { localStorage.removeItem(SKEY); sessionStorage.removeItem(SKEY); } catch (e) {} }
 const saveMe = () => DB.put('users', me);
 function applyTheme(t) { if (!t || t === 'system') document.documentElement.removeAttribute('data-theme'); else document.documentElement.setAttribute('data-theme', t); }
+const DEPTH = { authView: 0, libraryView: 1, docView: 2, profileView: 2 };
+let animateNext = false;
 function show(v) {
+  const prev = curView;
   for (const id of ['authView', 'libraryView', 'docView', 'profileView']) $('#' + id).hidden = id !== v;
   $('#dock').hidden = !(v === 'libraryView' || v === 'docView');
-  if (curView !== v) scrollTo(0, 0);
+  if (prev !== v) {
+    scrollTo(0, 0);
+    const el = $('#' + v), dir = prev == null || v === 'authView' || prev === 'authView' ? 'fade' : DEPTH[v] >= DEPTH[prev] ? 'fwd' : 'back';
+    el.classList.remove('enter-fwd', 'enter-back', 'enter-fade'); void el.offsetWidth; el.classList.add('enter-' + dir);
+    animateNext = true;
+  }
   curView = v;
 }
 function closeOverlays() {
   if (!$('#editor').hidden) closeEditor();
-  for (const id of ['#sheet', '#ocrSheet', '#menu', '#iosHint']) $(id).hidden = true;
+  for (const id of ['#sheet', '#ocrSheet', '#menu', '#iosHint']) closeSheet(id, true);
   if (!$('#modal').hidden && modalCancel) modalCancel();
 }
 const navPush = () => { try { history.pushState({ stackscan: 1 }, ''); } catch (e) {} };
@@ -221,12 +304,16 @@ async function renderAuth(mode = 'auto', data = {}) {
   if (mode === 'accounts') {
     card.append(h('h2', { text: 'Welcome back' }), h('p', { class: 'sub', text: 'Choose your account.' }));
     const list = h('div', { class: 'acct-list' });
+    let k = 0;
     for (const u of users) {
       const av = h('span', { class: 'avatar md' }); setAvatar(av, u);
-      list.append(h('button', { class: 'acct', type: 'button', onclick: () => renderAuth('signin', { user: u }) }, av,
-        h('span', { class: 'who' }, h('b', { text: u.name }), h('small', { text: u.email || 'Account on this device' }))));
+      list.append(h('button', { class: 'acct stagger', style: `--i:${k++}`, type: 'button', onclick: () => renderAuth('signin', { user: u }) }, av,
+        h('span', { class: 'who' }, h('b', { text: u.name }), h('small', { text: (u.google ? 'Google · ' : '') + (u.email || 'Account on this device') }))));
     }
-    card.append(list, h('button', { class: 'btn block', type: 'button', onclick: () => renderAuth('signup') }, 'Create a new account'));
+    card.append(list);
+    const g = googleButton({ intent: 'auth' });
+    if (g) card.append(g, h('div', { class: 'or', text: 'or' }));
+    card.append(h('button', { class: 'btn block', type: 'button', onclick: () => renderAuth('signup') }, 'Create a new account'));
     return;
   }
 
@@ -236,11 +323,12 @@ async function renderAuth(mode = 'auto', data = {}) {
     card.append(h('div', { class: 'auth-user' }, av, h('b', { text: locked ? `Locked · ${u.name}` : `Hi, ${u.name.split(' ')[0]}` }), h('small', { class: 'mono-sm', text: locked ? 'ENTER YOUR PASSWORD TO CONTINUE' : (u.email || 'ACCOUNT ON THIS DEVICE') })));
     const form = h('form');
     const pw = h('input', { class: 'input', id: 'siPw', type: 'password', autocomplete: 'current-password', required: true });
-    form.append(field('Password', pw));
+    if (u.pw) form.append(field('Password', pw));
     let remember = null;
     if (!locked) { remember = h('input', { type: 'checkbox', id: 'siRem', checked: true }); form.append(h('label', { class: 'check', for: 'siRem', style: 'margin-bottom:14px' }, remember, 'Keep me signed in on this device')); }
     const err = errEl(), btn = h('button', { class: 'btn primary block', type: 'submit' }, locked ? 'Unlock' : 'Sign in');
-    form.append(err, btn);
+    form.append(err);
+    if (u.pw) form.append(btn);
     form.onsubmit = async e => {
       e.preventDefault(); btn.disabled = true;
       try {
@@ -249,17 +337,24 @@ async function renderAuth(mode = 'auto', data = {}) {
       } finally { btn.disabled = false; }
     };
     card.append(form);
+    let alt = !!u.pw;
+    if (u.google) {
+      const g = googleButton({ intent: 'match', user: u, err, remember });
+      if (g) { if (alt) card.append(h('div', { class: 'or', text: 'or' })); card.append(g); alt = true; }
+      else if (!u.pw) card.append(h('p', { class: 'help', text: 'This account uses Google sign-in, which isn’t set up in this copy of the app.' }));
+    }
     if (u.credId && await bioAvailable) {
       const bio = h('button', { class: 'btn block', type: 'button', html: icon('i-finger') }, 'Use fingerprint or face');
       bio.onclick = async () => { try { await bioCheck(u); await signedIn(u, remember ? remember.checked : true); } catch (e) { showErr(err, 'The fingerprint or face check didn’t finish. Use your password instead.'); } };
-      card.append(h('div', { class: 'or', text: 'or' }), bio);
+      if (alt) card.append(h('div', { class: 'or', text: 'or' }));
+      card.append(bio);
     }
-    const links = h('div', { class: 'auth-links' }, h('button', { class: 'link', type: 'button', onclick: () => renderAuth('forgot', { user: u }) }, 'Forgot password?'));
+    const links = h('div', { class: 'auth-links' }, u.pw ? h('button', { class: 'link', type: 'button', onclick: () => renderAuth('forgot', { user: u }) }, 'Forgot password?') : h('span'));
     if (locked) links.append(h('button', { class: 'link', type: 'button', onclick: signOut }, 'Sign out'));
     else if (users.length > 1) links.append(h('button', { class: 'link', type: 'button', onclick: () => renderAuth('accounts') }, 'Use another account'));
     else links.append(h('button', { class: 'link', type: 'button', onclick: () => renderAuth('signup') }, 'Create new account'));
     card.append(links);
-    setTimeout(() => pw.focus(), 80);
+    if (u.pw) setTimeout(() => pw.focus(), 80);
     return;
   }
 
@@ -271,6 +366,8 @@ async function renderAuth(mode = 'auto', data = {}) {
     const pw2 = h('input', { class: 'input', id: 'suPw2', type: 'password', autocomplete: 'new-password', required: true });
     const err = errEl(), btn = h('button', { class: 'btn primary block', type: 'submit' }, 'Create account');
     const form = h('form', {}, field('Your name', name), field('Email (optional)', email), field('Password', pw, 'At least 6 characters.'), field('Confirm password', pw2), err, btn);
+    const g = googleButton({ intent: 'auth', err });
+    if (g) card.append(g, h('div', { class: 'or', text: 'or sign up with email' }));
     form.onsubmit = async e => {
       e.preventDefault();
       if (!name.value.trim()) return showErr(err, 'Enter your name.');
@@ -288,7 +385,7 @@ async function renderAuth(mode = 'auto', data = {}) {
     };
     card.append(form);
     if (users.length) card.append(h('div', { class: 'auth-links' }, h('button', { class: 'link', type: 'button', onclick: () => renderAuth('auto') }, 'I already have an account')));
-    setTimeout(() => name.focus(), 80);
+    if (!g) setTimeout(() => name.focus(), 80);
     return;
   }
 
@@ -442,18 +539,24 @@ function renderLibrary() {
   const box = $('#docs'); box.textContent = '';
   if (!docs.length) box.append(h('div', { class: 'empty' }, h('h2', { text: 'No documents yet' }), h('p', { text: 'Tap Scan to photograph a document, or Import images to turn photos from your gallery into a PDF.' })));
   else if (!list.length) box.append(h('div', { class: 'empty' }, h('h2', { text: 'Nothing found' }), h('p', { text: q ? `No document name or scanned text matches “${q}”.` : 'You haven’t starred any documents yet. Tap the star under a document to keep it here.' })));
-  for (const d of list) {
+  const stag = animateNext; animateNext = false;
+  if (!docs.length) $('#docs .empty').prepend(emptyArt());
+  list.forEach((d, idx) => {
     const cover = h('button', { class: 'cover', 'aria-label': `Open ${d.name}`, onclick: () => openDoc(d) });
     if (d.cover) cover.append(h('img', { src: d.cover, alt: '' })); else cover.append(h('span', { class: 'ph', html: icon('i-pdf') }));
     if (d.sample) cover.append(h('span', { class: 'badge', text: 'Sample' }));
     cover.append(h('span', { class: 'stack', text: `${d.pageIds.length} p` }));
     const textHit = q && !d.name.toLowerCase().includes(q);
     const star = h('button', { class: 'icon-btn sm star', 'aria-pressed': String(!!d.starred), 'aria-label': d.starred ? `Unstar ${d.name}` : `Star ${d.name}`, html: icon('i-star') });
-    star.onclick = async () => { d.starred = !d.starred; await DB.put('docs', d); renderLibrary(); };
+    star.onclick = async () => { d.starred = !d.starred; star.setAttribute('aria-pressed', String(d.starred)); star.classList.remove('pop'); void star.offsetWidth; star.classList.add('pop'); await DB.put('docs', d); setTimeout(renderLibrary, starOnly ? 250 : 0); };
     const more = h('button', { class: 'icon-btn sm', 'aria-label': `More options for ${d.name}`, html: icon('i-dots'), onclick: () => docMenu(d) });
-    box.append(h('div', { class: 'doc-card' }, cover,
+    box.append(h('div', { class: 'doc-card' + (stag ? ' stagger' : ''), style: `--i:${Math.min(idx, 12)}` }, cover,
       h('div', { class: 'doc-meta' }, h('div', { class: 't' }, h('b', { text: d.name }), h('small', { text: textHit ? 'Found in scanned text' : fmtDate(d.updatedAt) })), star, more)));
-  }
+  });
+  $('#camBtn').classList.toggle('pulse', !docs.length);
+}
+function emptyArt() {
+  return h('div', { class: 'doc-art sm', 'aria-hidden': 'true' }, h('i'), h('i'), h('i'), h('i'), h('span', { class: 'beam' }));
 }
 $('#search').addEventListener('input', () => renderLibrary());
 $('#sort').addEventListener('change', () => renderLibrary());
@@ -499,7 +602,7 @@ async function openDoc(d, then) {
   if (curView !== 'docView') navPush();
   show('docView');
   $('#docName').textContent = d.name;
-  $('#grid').innerHTML = '<div class="loading">OPENING…</div>';
+  $('#grid').innerHTML = '<div class="skel"></div><div class="skel"></div><div class="skel"></div>';
   syncDocTools(); updateDocHeader();
   for (const id of d.pageIds) {
     const r = await DB.get('pageStore', id); if (!r) continue;
@@ -566,9 +669,11 @@ async function savePagesAsImages() {
 }
 
 const grid = $('#grid');
+let pendingScans = 0;
 function renderGrid() {
+  const stag = animateNext; animateNext = false;
   grid.textContent = '';
-  if (!pages.length) grid.append(h('div', { class: 'empty' }, h('h2', { text: 'No pages in this document' }), h('p', { text: 'Tap Scan to take a photo, or Import images to add photos from your gallery.' })));
+  if (!pages.length && !pendingScans) grid.append(h('div', { class: 'empty' }, h('h2', { text: 'No pages in this document' }), h('p', { text: 'Tap Scan to take a photo, or Import images to add photos from your gallery.' })));
   pages.forEach((p, i) => {
     const th = h('button', { class: 'thumb', 'aria-label': `Edit page ${i + 1}` }, h('img', { src: p.thumb, alt: '' }));
     if (p.sample) th.append(h('span', { class: 'badge', text: 'Sample' }));
@@ -577,9 +682,11 @@ function renderGrid() {
     rb.onclick = () => { p.rot = (p.rot + 90) % 360; p.dirty = true; makeThumb(p); changed(); };
     const db = h('button', { class: 'icon-btn sm del', html: icon('i-del'), 'aria-label': `Delete page ${i + 1}` });
     db.onclick = () => { const idx = pages.indexOf(p); pages.splice(idx, 1); changed(); toast('Page deleted', 4500, { label: 'Undo', fn: () => { pages.splice(Math.min(idx, pages.length), 0, p); p.dirty = true; changed(); } }); };
-    grid.append(h('div', { class: 'card-p', 'data-id': p.id }, th,
+    const cls = 'card-p' + (p.fresh ? ' pop' : stag ? ' stagger' : ''); p.fresh = false;
+    grid.append(h('div', { class: cls, style: `--i:${Math.min(i, 12)}`, 'data-id': p.id }, th,
       h('div', { class: 'meta' }, h('span', { class: 'num', text: String(i + 1).padStart(2, '0') }), h('span', { class: 'ftag', text: SHORT[p.filter] }), rb, db)));
   });
+  for (let k = 0; k < pendingScans; k++) grid.append(h('div', { class: 'card-p scanning-card', 'aria-hidden': 'true' }, h('div', { class: 'thumb scanning' }, h('span', { class: 'beam' })), h('div', { class: 'meta' }, h('span', { class: 'ftag', text: k ? 'Waiting…' : 'Scanning…' }))));
   if (pages.length) { const add = h('button', { class: 'add-tile', html: icon('i-plus') }, h('span', { text: 'Add pages' })); add.onclick = () => $('#galInput').click(); grid.append(add); }
   updateDocHeader();
 }
@@ -599,12 +706,14 @@ async function addFiles(files, docPrefix = 'Scan') {
     try { const d = await createDoc(defaultDocName(docPrefix)); docs.push(d); await openDoc(d); } finally { creatingDoc = false; }
   }
   let failed = 0;
+  pendingScans = files.length; renderGrid();
   for (let i = 0; i < files.length; i++) {
-    toast(`Processing ${i + 1} of ${files.length}…`, 0);
-    await tick();
-    try { pages.push(makePage(await canvasFromBlob(files[i]))); } catch (e) { failed++; }
+    await new Promise(r => setTimeout(r, 60));
+    try { const p = makePage(await canvasFromBlob(files[i])); p.fresh = true; pages.push(p); } catch (e) { failed++; }
+    pendingScans = files.length - i - 1;
     renderGrid();
   }
+  pendingScans = 0;
   scheduleSave();
   toast(failed ? `${plural(failed, 'file')} couldn’t be opened. Try JPG or PNG (some HEIC photos aren’t supported by this browser).` : `Added ${plural(files.length - failed, 'page')}`, failed ? 5000 : 1800);
 }
@@ -764,13 +873,16 @@ function openExport() {
   if (!pages.length) return;
   $('#fname').value = safeName(currentDoc.name);
   $('#pdfPw').value = ''; setStatus('');
-  syncSheet(); $('#sheet').hidden = false;
+  syncSheet(); $('#expProg').hidden = true; openSheet('#sheet');
 }
 $('#openExport').onclick = openExport;
-$('#sheetClose').onclick = () => $('#sheet').hidden = true;
-$('#sheet').addEventListener('click', e => { if (e.target.id === 'sheet') $('#sheet').hidden = true; });
-$('#goSig').onclick = () => { $('#sheet').hidden = true; openProfile('sig'); };
-function setStatus(msg, err) { const s = $('#status'); s.textContent = msg; s.className = 'status' + (err ? ' err' : ''); }
+$('#sheetClose').onclick = () => closeSheet('#sheet');
+$('#sheet').addEventListener('click', e => { if (e.target.id === 'sheet') closeSheet('#sheet'); });
+$('#goSig').onclick = () => { closeSheet('#sheet', true); openProfile('sig'); };
+function setStatus(msg, err, ok) {
+  const s = $('#status'); s.textContent = msg; s.className = 'status' + (err ? ' err' : ok ? ' ok' : '');
+  if (ok) s.prepend(h('span', { class: 'done-check', html: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="m7 12.5 3.2 3.2L17 9"/></svg>' }));
+}
 let built = null;
 const exportKey = () => JSON.stringify([me.settings, $('#fname').value.trim(), $('#wmText').value, $('#pdfPw').value, (me.signature || '').length, pages.map(p => [p.id, p.quad, p.rot, p.filter])]);
 async function buildPdf() {
@@ -781,7 +893,7 @@ async function buildPdf() {
   const sig = me.signature && s.sigWhere !== 'none' ? me.signature : null;
   let doc;
   for (let i = 0; i < n; i++) {
-    setStatus(`Building page ${i + 1} of ${n}…`); await tick();
+    setStatus(`Building page ${i + 1} of ${n}…`); $('#expProg').hidden = false; $('#expBar').style.width = Math.round((i + .5) / n * 100) + '%'; await tick();
     const p = pages[i], c = I.render(p, p.src, maxDim), iw = c.width, ih = c.height;
     let pw0, ph;
     if (s.size === 'fit') { pw0 = 595.28; ph = (pw0 - 2 * m) * ih / iw + 2 * m; }
@@ -829,17 +941,17 @@ async function runExport(mode) {
     const { file, mb } = await buildPdf();
     const info = `${file.name} · ${plural(pages.length, 'page')} · ${mb} MB${$('#pdfPw').value ? ' · password protected' : ''}`;
     if (mode === 'share') {
-      try { await navigator.share({ files: [file], title: file.name }); setStatus(`Shared ${info}`); }
+      try { await navigator.share({ files: [file], title: file.name }); setStatus(`Shared ${info}`, false, true); }
       catch (err) {
         if (err && err.name === 'AbortError') setStatus('Sharing cancelled.');
         else if (!wasReady) setStatus(`PDF ready (${mb} MB). Tap Share again to send it.`);
         else setStatus('This device couldn’t share the file. Use Save PDF instead.', true);
       }
-    } else { downloadBlob(file, file.name); setStatus(`Saved ${info}. Check your Downloads folder.`); }
+    } else { downloadBlob(file, file.name); setStatus(`Saved ${info}. Check your Downloads folder.`, false, true); }
   } catch (e) {
     console.error(e);
     setStatus('Something went wrong while building the PDF. Try Balanced or Compact quality.', true);
-  } finally { btns.forEach(b => b.disabled = false); }
+  } finally { btns.forEach(b => b.disabled = false); $('#expBar').style.width = '100%'; setTimeout(() => $('#expProg').hidden = true, 500); }
 }
 $('#doExport').onclick = () => runExport('save');
 $('#doShare').onclick = () => runExport('share');
@@ -858,11 +970,11 @@ function openOcr() {
   $('#ocrCopy').hidden = $('#ocrSave').hidden = !has;
   $('#ocrStart').lastChild.textContent = has ? 'Extract text again' : 'Extract text from all pages';
   $('#ocrProg').hidden = true; $('#ocrMsg').textContent = '';
-  $('#ocrSheet').hidden = false;
+  openSheet('#ocrSheet');
 }
 $('#ocrLang').onchange = e => { me.settings.ocrLang = e.target.value; saveMe(); };
-$('#ocrClose').onclick = () => $('#ocrSheet').hidden = true;
-$('#ocrSheet').addEventListener('click', e => { if (e.target.id === 'ocrSheet') $('#ocrSheet').hidden = true; });
+$('#ocrClose').onclick = () => closeSheet('#ocrSheet');
+$('#ocrSheet').addEventListener('click', e => { if (e.target.id === 'ocrSheet') closeSheet('#ocrSheet'); });
 $('#ocrStart').onclick = async () => {
   const btn = $('#ocrStart'), bar = $('#ocrBar'), st = $('#ocrStatus'), d = currentDoc, list = pages.slice(), n = list.length;
   btn.disabled = true; $('#ocrProg').hidden = false; bar.style.width = '2%'; $('#ocrMsg').textContent = '';
@@ -913,10 +1025,40 @@ async function openProfile(focus) {
   $('#backupMsg').textContent = '';
   refreshSig(); $('#sigDraw').hidden = true; $('#sigView').hidden = false;
   const all = await DB.byIndex('docs', 'userId', me.id);
-  $('#stDocs').textContent = all.length; $('#stPages').textContent = all.reduce((a, d) => a + d.pageIds.length, 0);
+  countUp($('#stDocs'), all.length); countUp($('#stPages'), all.reduce((a, d) => a + d.pageIds.length, 0));
+  syncSecurity();
   try { const est = await navigator.storage.estimate(); $('#stSpace').textContent = fmtBytes(est.usage || 0); } catch (e) { $('#stSpace').textContent = '–'; }
   if (focus === 'sig') { startSig(); $('#sigPad').scrollIntoView({ block: 'center' }); }
 }
+function countUp(el, n) {
+  if (reducedMotion() || n < 2) { el.textContent = n; return; }
+  const t0 = performance.now(), dur = 700;
+  const step = t => { const k = Math.min(1, (t - t0) / dur), e = 1 - Math.pow(1 - k, 3); el.textContent = Math.round(n * e); if (k < 1) requestAnimationFrame(step); };
+  requestAnimationFrame(step);
+}
+function syncSecurity() {
+  const g = me.google;
+  $('#gRow').hidden = !GCID && !g;
+  $('#gHelp').textContent = g ? `Connected: ${g.email}` : 'Sign in with your Google account';
+  $('#gBtn').textContent = g ? 'Disconnect' : 'Connect';
+  $('#chgPwBtn').textContent = me.pw ? 'Change' : 'Set password';
+  $('#pwHelp').textContent = me.pw ? 'Change the password for this account' : 'Add a password so you can sign in without Google';
+  $('#codeRow').hidden = !me.pw;
+  const canLock = !!(me.pw || me.credId || (g && GCID));
+  $('#setAutolock').disabled = !canLock; $('#lockNow').disabled = !canLock;
+}
+$('#gBtn').onclick = async () => {
+  if (me.google) {
+    if (!me.pw) return toast('Set a password first, so you can still sign in after disconnecting Google.', 4500);
+    const ok = await ask({ title: 'Disconnect Google?', message: `You’ll sign in with your password instead of ${me.google.email}.`, ok: 'Disconnect', danger: true });
+    if (!ok) return;
+    me.google = null; await saveMe(); syncSecurity(); toast('Google account disconnected');
+    return;
+  }
+  const g = googleButton({ intent: 'link' });
+  if (!g) return;
+  ask({ title: 'Connect Google', message: 'Choose the Google account you want to use to sign in to Stackscan.', extra: g, ok: 'Close', cancel: null });
+};
 $('#profBack').onclick = () => history.back();
 $('#avatarEdit').onclick = () => $('#avatarInput').click();
 $('#avatarInput').onchange = async e => {
@@ -946,6 +1088,15 @@ $('#setBio').onchange = async e => {
   } else { me.credId = null; await saveMe(); toast('Fingerprint / face unlock is off'); }
 };
 $('#chgPwBtn').onclick = async () => {
+  if (!me.pw) {
+    const r = await ask({ title: 'Set a password', message: 'You can then sign in with Google or with this password.', ok: 'Set password',
+      fields: [{ label: 'New password', type: 'password', autocomplete: 'new-password' }, { label: 'Confirm password', type: 'password', autocomplete: 'new-password' }],
+      validate: v => v[0].length < 6 ? 'Use at least 6 characters.' : v[0] !== v[1] ? 'The passwords don’t match.' : '' });
+    if (!r) return;
+    me.pw = await makeSecret(r[0]); const code = await setRecovery(me); await saveMe(); syncSecurity();
+    await ask({ title: 'Save your recovery code', message: 'If you forget your password, this code lets you reset it.', extra: codeBlock(code), ok: 'I saved it', cancel: null });
+    return;
+  }
   const r = await ask({ title: 'Change password', ok: 'Change password',
     fields: [{ label: 'Current password', type: 'password', autocomplete: 'current-password' }, { label: 'New password', type: 'password', autocomplete: 'new-password' }, { label: 'Confirm new password', type: 'password', autocomplete: 'new-password' }],
     validate: async v => !(await checkSecret(v[0], me.pw)) ? 'Your current password isn’t right.' : v[1].length < 6 ? 'Use at least 6 characters.' : v[1] !== v[2] ? 'The new passwords don’t match.' : '' });
@@ -963,7 +1114,8 @@ $('#lockNow').onclick = () => lock();
 $('#signOut').onclick = async () => { const ok = await ask({ title: 'Sign out?', message: 'Your documents stay on this device. Sign in again to see them.', ok: 'Sign out' }); if (ok) signOut(); };
 $('#delAccount').onclick = async () => {
   const r = await ask({ title: 'Delete your account?', message: 'This removes your account and all its documents from this device. Save a backup first if you want to keep them.', ok: 'Delete account', danger: true,
-    fields: [{ label: 'Password', type: 'password', autocomplete: 'current-password' }], validate: async v => (await checkSecret(v[0], me.pw)) ? '' : 'That password isn’t right.' });
+    fields: [me.pw ? { label: 'Password', type: 'password', autocomplete: 'current-password' } : { label: 'Type DELETE to confirm' }],
+    validate: async v => me.pw ? ((await checkSecret(v[0], me.pw)) ? '' : 'That password isn’t right.') : (v[0].trim().toUpperCase() === 'DELETE' ? '' : 'Type DELETE to confirm.') });
   if (!r) return;
   for (const d of await DB.byIndex('docs', 'userId', me.id)) await deleteDocData(d);
   await DB.del('users', me.id);
@@ -1056,7 +1208,7 @@ addEventListener('keydown', e => {
   if (e.key !== 'Escape') return;
   if (!$('#modal').hidden && modalCancel) modalCancel();
   else if (!$('#editor').hidden) closeEditor();
-  else for (const id of ['#menu', '#sheet', '#ocrSheet', '#iosHint']) if (!$(id).hidden) { $(id).hidden = true; break; }
+  else for (const id of ['#menu', '#sheet', '#ocrSheet', '#iosHint']) if (!$(id).hidden) { closeSheet(id); break; }
 });
 
 /* ---------- install ---------- */

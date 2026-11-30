@@ -3,7 +3,7 @@
 Scan documents with your camera and turn multiple images into one clean PDF. It's an installable web app (PWA) that works on Android, iPhone/iPad, Windows, Mac, Linux and ChromeOS, and it works offline. Everything is processed on the device, so no photos are uploaded.
 
 ## Features
-- **Accounts:** create an account with a password, recovery code for forgotten passwords, optional fingerprint / face unlock, auto-lock, several accounts per device
+- **Accounts:** Continue with Google, or create an account with a password, recovery code for forgotten passwords, optional fingerprint / face unlock, auto-lock, several accounts per device
 - **Profile:** photo, name & email, stats, saved signature, default scan/PDF settings, light/dark theme, backup & restore, change password, delete account
 - **Library:** many saved documents, search by name *and* by scanned text, starred, sort, rename, duplicate, delete
 - **Extract text (OCR):** English, Bengali, Hindi, Arabic, Urdu and more; copy or save as .txt
@@ -27,3 +27,12 @@ Any static host works; it needs HTTPS.
 - **Android (Chrome):** open the site → tap **Install** in the app (or ⋮ → *Install app*).
 - **iPhone/iPad (Safari):** Share → **Add to Home Screen**.
 - **Windows/Mac/Linux (Chrome or Edge):** click the install icon in the address bar.
+
+## Turn on "Continue with Google"
+1. Go to https://console.cloud.google.com/ → create a project (any name).
+2. **APIs & Services → OAuth consent screen**: choose *External*, fill in the app name and your email, save. Under *Audience*, press **Publish app**.
+3. **APIs & Services → Credentials → Create credentials → OAuth client ID** → type **Web application**.
+4. Under **Authorized JavaScript origins** add `https://zamiul-hasan.github.io` (and `http://localhost:8765` for local testing). No redirect URI is needed.
+5. Copy the **Client ID** (ends in `.apps.googleusercontent.com`) into `js/config.js`.
+
+Google accounts are still device accounts: Google confirms who you are, and your documents stay on the device.
