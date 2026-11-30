@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Stackscan PDF</title>
 <meta name="description" content="Scan documents with your camera and turn multiple images into one clean PDF.">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://accounts.google.com/gsi/client 'wasm-unsafe-eval'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://accounts.google.com/gsi/style; font-src https://fonts.gstatic.com; img-src 'self' data: blob: https://*.googleusercontent.com; connect-src 'self' data: blob: https://cdn.jsdelivr.net https://tessdata.projectnaptha.com https://accounts.google.com/gsi/ https://www.googleapis.com https://*.googleusercontent.com; frame-src https://accounts.google.com/gsi/; object-src 'none'; base-uri 'self'; form-action 'self'; manifest-src 'self'">
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <meta name="color-scheme" content="dark light">
 <meta name="theme-color" content="#0A0D18">
@@ -15,11 +16,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="icon" type="image/png" sizes="32x32" href="icons/icon-32.png">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
-<script>
-  // Apply the saved theme before anything paints (night mode by default).
-  (function () { var t = 'dark', m = false; try { t = localStorage.getItem('stackscan.theme') || 'dark'; m = localStorage.getItem('stackscan.motion') === 'reduce'; } catch (e) {}
-    document.documentElement.setAttribute('data-theme', t); if (m) document.documentElement.classList.add('reduce-motion'); })();
-</script>
+<script src="js/boot.js"></script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@500&display=swap">
 <link rel="stylesheet" href="css/app.css">
@@ -287,8 +284,8 @@
       <h4>Help &amp; about</h4>
       <div class="list">
         <button class="li li-btn" id="tourBtn"><span class="li-ic"><svg><use href="#i-help"/></svg></span><span class="li-lbl"><b>How to use Stackscan</b><small>A quick tour of the main features</small></span><svg class="chev"><use href="#i-chev"/></svg></button>
-        <a class="li li-btn" href="privacy.html" target="_blank" rel="noopener"><span class="li-ic"><svg><use href="#i-shield"/></svg></span><span class="li-lbl"><b>Privacy policy</b><small>Your scans never leave your device</small></span><svg class="chev"><use href="#i-chev"/></svg></a>
-        <a class="li li-btn" href="https://github.com/Zamiul-Hasan/stackscan/issues" target="_blank" rel="noopener"><span class="li-ic"><svg><use href="#i-bug"/></svg></span><span class="li-lbl"><b>Report a problem</b><small>Opens the project page</small></span><svg class="chev"><use href="#i-chev"/></svg></a>
+        <a class="li li-btn" href="privacy.html" target="_blank" rel="noopener noreferrer"><span class="li-ic"><svg><use href="#i-shield"/></svg></span><span class="li-lbl"><b>Privacy policy</b><small>Your scans never leave your device</small></span><svg class="chev"><use href="#i-chev"/></svg></a>
+        <a class="li li-btn" href="https://github.com/Zamiul-Hasan/stackscan/issues" target="_blank" rel="noopener noreferrer"><span class="li-ic"><svg><use href="#i-bug"/></svg></span><span class="li-lbl"><b>Report a problem</b><small>Opens the project page</small></span><svg class="chev"><use href="#i-chev"/></svg></a>
         <div class="li"><span class="li-ic"><svg><use href="#i-info"/></svg></span><span class="li-lbl"><b>Version</b><small id="appVersion"></small></span></div>
       </div>
     </section>

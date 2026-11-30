@@ -6,6 +6,8 @@
 <title>Stackscan Privacy Policy</title>
 <meta name="description" content="How Stackscan handles your data: your scans stay on your device.">
 <meta name="theme-color" content="#0A0D18">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
 <link rel="icon" type="image/png" sizes="32x32" href="icons/icon-32.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,800&family=Inter:wght@400;600&display=swap">
@@ -66,7 +68,8 @@
 
   <h2>Internet connections the app makes</h2>
   <ul>
-    <li><b>Text extraction (OCR):</b> the first time you extract text in a language, the app downloads the text-recognition program and language file from public servers (cdn.jsdelivr.net and tessdata.projectnaptha.com). Your images are <b>not</b> sent; reading the text happens on your device.</li>
+    <li><b>Text extraction (OCR):</b> the text-recognition program ships with the app. The first time you extract text in a language, the app downloads that language’s data file from public servers (cdn.jsdelivr.net or tessdata.projectnaptha.com). Your images are <b>not</b> sent; reading the text happens on your device.</li>
+    <li><b>Google sign-in check:</b> if you use Google sign-in, the app downloads Google’s public keys (www.googleapis.com) to confirm the sign-in really came from Google.</li>
     <li><b>Fonts:</b> the app loads its typefaces from Google Fonts.</li>
     <li><b>Google sign-in:</b> only if you use it, as described above.</li>
     <li><b>App updates:</b> the app checks its own website for a newer version.</li>
@@ -80,14 +83,14 @@
   <p>Stackscan has no advertising and no analytics or tracking tools.</p>
 
   <h2>Keeping your data safe</h2>
-  <p>Your data stays inside the app’s private storage on your device. You can protect it with a password, fingerprint or face unlock, and auto-lock. Anyone who can use your unlocked device may still be able to open the app, so keep your device’s screen lock turned on.</p>
+  <p>Your data stays inside the app’s private storage on your device. Passwords are stored only as salted PBKDF2-SHA256 hashes (600,000 rounds), repeated wrong guesses are slowed down, and backups are encrypted. You can protect the app with a password, fingerprint or face unlock, and auto-lock. Anyone who can use your unlocked device may still be able to open the app, so keep your device’s screen lock turned on.</p>
 
   <h2>Your choices and deleting your data</h2>
   <ul>
     <li>Delete any document, or move it to Trash, from the app. Items in Trash are removed for good after 30 days.</li>
     <li>Delete your whole account and all its documents in <b>Profile → Account actions → Delete account</b>.</li>
     <li>Uninstalling the app, or clearing the site’s data in your browser, removes everything stored by Stackscan on that device.</li>
-    <li>Use <b>Profile → Save backup</b> to keep a copy before deleting. The backup file is yours; we never receive it.</li>
+    <li>Use <b>Profile → Save backup</b> to keep a copy before deleting. Backups are encrypted (AES-256) with a password you choose. The backup file is yours; we never receive it.</li>
   </ul>
 
   <h2>Children</h2>

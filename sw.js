@@ -1,6 +1,6 @@
 // Stackscan service worker: offline app shell + receiving images shared from other apps.
-const VERSION = 'stackscan-v5';
-const SHELL = ['./', 'index.html', 'css/app.css', 'css/motion.css', 'privacy.html', 'manifest.webmanifest', 'vendor/jspdf.umd.min.js', 'vendor/Sortable.min.js', 'js/config.js', 'js/imaging.js', 'js/app.js',
+const VERSION = 'stackscan-v6';
+const SHELL = ['./', 'index.html', 'css/app.css', 'css/motion.css', 'privacy.html', 'manifest.webmanifest', 'vendor/jspdf.umd.min.js', 'vendor/Sortable.min.js', 'js/boot.js', 'js/config.js', 'js/imaging.js', 'js/app.js', 'vendor/tesseract/tesseract.min.js', 'vendor/tesseract/worker.min.js',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-512.png', 'icons/apple-touch-icon.png', 'icons/icon-32.png'];
 
 self.addEventListener('install', e => {
@@ -16,8 +16,8 @@ self.addEventListener('fetch', e => {
       const form = await e.request.formData();
       const cache = await caches.open('stackscan-shared');
       let i = 0;
-      for (const f of form.getAll('images')) {
-        if (!(f instanceof File)) continue;
+      for (const f of form.getAll('images').slice(0, 30)) {
+        if (!(f instanceof File) || !/^image\//.test(f.type || 'image/') || f.size > 40 * 1024 * 1024) continue;
         await cache.put(new Request(`shared/${Date.now()}-${i++}-${encodeURIComponent(f.name || 'image.jpg')}`), new Response(f, { headers: { 'content-type': f.type || 'image/jpeg' } }));
       }
       return Response.redirect('./?shared=1', 303);

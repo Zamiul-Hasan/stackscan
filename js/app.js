@@ -184,14 +184,28 @@ const DB = (() => {
 
 /* ---------- passwords & recovery codes ---------- */
 const enc = new TextEncoder();
-const b64 = buf => { let s = ''; new Uint8Array(buf).forEach(c => s += String.fromCharCode(c)); return btoa(s); };
+const b64 = buf => { const u = new Uint8Array(buf); let s = ''; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s); };
+const b64url = buf => b64(buf).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const unb64url = t => unb64(t.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((t.length + 3) % 4));
 const unb64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
 const randB64 = n => b64(crypto.getRandomValues(new Uint8Array(n)));
 async function pbkdf2(secret, salt, iter) {
   const key = await crypto.subtle.importKey('raw', enc.encode(secret), 'PBKDF2', false, ['deriveBits']);
   return b64(await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: unb64(salt), iterations: iter }, key, 256));
 }
-async function makeSecret(secret) { const salt = randB64(16), iter = 210000; return { salt, iter, hash: await pbkdf2(secret, salt, iter) }; }
+const KDF_ITER = 600000; // OWASP 2023+ recommendation for PBKDF2-HMAC-SHA256
+const MIN_PW = 8;
+async function makeSecret(secret) { const salt = randB64(16), iter = KDF_ITER; return { salt, iter, hash: await pbkdf2(secret, salt, iter) }; }
+// Brute-force protection: after 5 wrong tries, wait 30 s, then 1, 2, 4 … min (max 1 h).
+const lockedFor = u => Math.max(0, ((u.fail && u.fail.until) || 0) - Date.now());
+const waitText = ms => ms >= 60e3 ? `${Math.ceil(ms / 60e3)} min` : `${Math.ceil(ms / 1e3)} s`;
+async function noteFail(u) {
+  const n = ((u.fail && u.fail.n) || 0) + 1;
+  u.fail = { n, until: n >= 5 ? Date.now() + Math.min(3600e3, 30e3 * 2 ** (n - 5)) : 0 };
+  await DB.put('users', u);
+  return u.fail.until ? `Too many wrong attempts. Try again in ${waitText(lockedFor(u))}.` : '';
+}
+async function clearFail(u) { if (u.fail) { delete u.fail; await DB.put('users', u); } }
 async function checkSecret(secret, rec) {
   if (!rec) return false;
   const a = await pbkdf2(secret, rec.salt, rec.iter);
@@ -228,13 +242,14 @@ async function bioCheck(user) {
 /* ---------- Google sign-in (Google Identity Services) ---------- */
 const GCID = ((window.STACKSCAN_CONFIG || {}).googleClientId || '').trim();
 let gsiP = null, googleCtx = null;
+const gNonce = b64url(crypto.getRandomValues(new Uint8Array(18)));
 const isDark = () => { const t = document.documentElement.getAttribute('data-theme') || 'dark'; return t === 'system' ? !matchMedia('(prefers-color-scheme: light)').matches : t !== 'light'; };
 function loadGsi() {
   if (!GCID) return Promise.reject(new Error('not configured'));
   return gsiP ||= new Promise((res, rej) => {
     const sc = h('script', { src: 'https://accounts.google.com/gsi/client', async: true });
     sc.onload = () => {
-      try { google.accounts.id.initialize({ client_id: GCID, callback: r => onGoogleCredential(r), ux_mode: 'popup', auto_select: false, cancel_on_tap_outside: true }); res(); }
+      try { google.accounts.id.initialize({ client_id: GCID, callback: r => onGoogleCredential(r), nonce: gNonce, ux_mode: 'popup', auto_select: false, cancel_on_tap_outside: true, itp_support: true }); res(); }
       catch (e) { gsiP = null; rej(e); }
     };
     sc.onerror = () => { gsiP = null; sc.remove(); rej(new Error('load')); };
@@ -263,12 +278,25 @@ async function pictureData(url) {
   try { const r = await fetch(url.replace(/=s\d+-c$/, '=s256-c')); if (!r.ok) throw new Error('pic'); return await blobToDataURL(await r.blob()); }
   catch (e) { return /^https:\/\//.test(url) ? url : null; }
 }
+// Checks the ID token's RS256 signature with Google's published keys (no server needed).
+async function verifyGoogleJwt(token) {
+  const [h64, p64, s64] = token.split('.');
+  const header = JSON.parse(new TextDecoder().decode(unb64url(h64)));
+  if (header.alg !== 'RS256' || !header.kid) throw new Error('alg');
+  const r = await fetch('https://www.googleapis.com/oauth2/v3/certs', { cache: 'no-store', credentials: 'omit', referrerPolicy: 'no-referrer' });
+  const jwk = ((await r.json()).keys || []).find(k => k.kid === header.kid && k.kty === 'RSA');
+  if (!jwk) throw new Error('kid');
+  const key = await crypto.subtle.importKey('jwk', { kty: 'RSA', n: jwk.n, e: jwk.e, alg: 'RS256', ext: true }, { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['verify']);
+  if (!(await crypto.subtle.verify('RSASSA-PKCS1-v1_5', key, unb64url(s64), enc.encode(h64 + '.' + p64)))) throw new Error('sig');
+}
 async function onGoogleCredential(resp) {
   const ctx = googleCtx || { intent: 'auth' };
   const fail = msg => { if (ctx.err) showErr(ctx.err, msg); else toast(msg, 4500); };
   let p;
   try { p = parseJwt(resp.credential); } catch (e) { return fail('Google sign-in didn’t finish. Try again.'); }
-  if (p.aud !== GCID || !/^(https:\/\/)?accounts\.google\.com$/.test(p.iss) || p.exp * 1000 < Date.now()) return fail('Google sign-in couldn’t be confirmed. Try again.');
+  if (p.aud !== GCID || !/^(https:\/\/)?accounts\.google\.com$/.test(p.iss) || p.exp * 1000 < Date.now() || p.nonce !== gNonce || p.email_verified === false) return fail('Google sign-in couldn’t be confirmed. Try again.');
+  try { await verifyGoogleJwt(resp.credential); }
+  catch (e) { return fail(navigator.onLine ? 'Google sign-in couldn’t be verified. Try again.' : 'Google sign-in needs an internet connection.'); }
   const users = await DB.all('users');
   const gInfo = { sub: p.sub, email: p.email || '', picture: p.picture || '' };
   if (ctx.intent === 'link') {
@@ -389,8 +417,13 @@ async function renderAuth(mode = 'auto', data = {}) {
     form.onsubmit = async e => {
       e.preventDefault(); btn.disabled = true;
       try {
-        if (await checkSecret(pw.value, u.pw)) await signedIn(u, remember ? remember.checked : true);
-        else { showErr(err, 'That password isn’t right. Try again, or use “Forgot password?”.'); pw.select(); }
+        const fresh = (await DB.get('users', u.id)) || u;
+        if (lockedFor(fresh)) return showErr(err, `Too many wrong attempts. Try again in ${waitText(lockedFor(fresh))}.`);
+        if (await checkSecret(pw.value, fresh.pw)) {
+          await clearFail(fresh);
+          if (fresh.pw.iter < KDF_ITER) { fresh.pw = await makeSecret(pw.value); await DB.put('users', fresh); }
+          await signedIn(fresh, remember ? remember.checked : true);
+        } else { showErr(err, (await noteFail(fresh)) || 'That password isn’t right. Try again, or use “Forgot password?”.'); pw.value = ''; pw.focus(); }
       } finally { btn.disabled = false; }
     };
     card.append(form);
@@ -422,18 +455,18 @@ async function renderAuth(mode = 'auto', data = {}) {
     const pw = h('input', { class: 'input', id: 'suPw', type: 'password', autocomplete: 'new-password', required: true });
     const pw2 = h('input', { class: 'input', id: 'suPw2', type: 'password', autocomplete: 'new-password', required: true });
     const err = errEl(), btn = h('button', { class: 'btn primary block', type: 'submit' }, 'Create account');
-    const form = h('form', {}, field('Your name', name), field('Email (optional)', email), field('Password', pw, 'At least 6 characters.'), field('Confirm password', pw2), err, btn);
+    const form = h('form', {}, field('Your name', name), field('Email (optional)', email), field('Password', pw, `At least ${MIN_PW} characters.`), field('Confirm password', pw2), err, btn);
     const g = googleButton({ intent: 'auth', err });
     if (g) card.append(g, h('div', { class: 'or', text: 'or sign up with email' }));
     form.onsubmit = async e => {
       e.preventDefault();
       if (!name.value.trim()) return showErr(err, 'Enter your name.');
-      if (pw.value.length < 6) return showErr(err, 'Use a password with at least 6 characters.');
+      if (pw.value.length < MIN_PW) return showErr(err, `Use a password with at least ${MIN_PW} characters.`);
       if (pw.value !== pw2.value) return showErr(err, 'The two passwords don’t match.');
       btn.disabled = true; btn.textContent = 'Creating account…';
       try {
         const u = { id: newId(), name: name.value.trim(), email: email.value.trim(), avatar: null, createdAt: Date.now(), lastLogin: Date.now(),
-          pw: await makeSecret(pw.value), credId: null, signature: null, settings: { ...DEFAULTS } };
+          pw: await makeSecret(pw.value), credId: null, signature: null, settings: { ...DEFAULTS, autolock: 15 } };
         const code = await setRecovery(u);
         await DB.put('users', u);
         await seedSample(u.id);
@@ -464,14 +497,17 @@ async function renderAuth(mode = 'auto', data = {}) {
     const pw = h('input', { class: 'input', id: 'fgPw', type: 'password', autocomplete: 'new-password' });
     const pw2 = h('input', { class: 'input', id: 'fgPw2', type: 'password', autocomplete: 'new-password' });
     const err = errEl(), btn = h('button', { class: 'btn primary block', type: 'submit' }, 'Set new password');
-    const form = h('form', {}, field('Recovery code', code), field('New password', pw, 'At least 6 characters.'), field('Confirm new password', pw2), err, btn);
+    const form = h('form', {}, field('Recovery code', code), field('New password', pw, `At least ${MIN_PW} characters.`), field('Confirm new password', pw2), err, btn);
     form.onsubmit = async e => {
       e.preventDefault();
-      if (pw.value.length < 6) return showErr(err, 'Use a password with at least 6 characters.');
+      if (pw.value.length < MIN_PW) return showErr(err, `Use a password with at least ${MIN_PW} characters.`);
       if (pw.value !== pw2.value) return showErr(err, 'The two passwords don’t match.');
       btn.disabled = true;
       try {
-        if (!(await checkSecret(normCode(code.value), u.rec))) return showErr(err, 'That recovery code doesn’t match this account. Check it and try again.');
+        const cur = (await DB.get('users', u.id)) || u;
+        if (lockedFor(cur)) return showErr(err, `Too many wrong attempts. Try again in ${waitText(lockedFor(cur))}.`);
+        if (!(await checkSecret(normCode(code.value), cur.rec))) return showErr(err, (await noteFail(cur)) || 'That recovery code doesn’t match this account. Check it and try again.');
+        Object.assign(u, cur); delete u.fail;
         u.pw = await makeSecret(pw.value);
         const fresh = await setRecovery(u);
         await DB.put('users', u);
@@ -1270,7 +1306,7 @@ $('#doExport').onclick = () => runExport('save');
 $('#doShare').onclick = () => runExport('share');
 
 /* ---------- text extraction (OCR) ---------- */
-const TESS = 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';
+const TESS = 'vendor/tesseract/tesseract.min.js';
 function loadTesseract() {
   if (window.Tesseract) return Promise.resolve();
   return new Promise((res, rej) => { const s = h('script', { src: TESS }); s.onload = res; s.onerror = () => rej(new Error('load')); document.head.append(s); });
@@ -1297,6 +1333,9 @@ $('#ocrStart').onclick = async () => {
     await loadTesseract();
     st.textContent = 'Downloading language data (first time only)…';
     worker = await Tesseract.createWorker($('#ocrLang').value, 1, {
+      workerPath: new URL('vendor/tesseract/worker.min.js', location.href).href,
+      corePath: new URL('vendor/tesseract/core', location.href).href,
+      workerBlobURL: false,
       logger: m => { if (m.status === 'recognizing text') { bar.style.width = Math.round(((i + m.progress) / n) * 100) + '%'; st.textContent = `Reading page ${i + 1} of ${n}…`; } }
     });
     const out = [];
@@ -1414,7 +1453,7 @@ $('#chgPwBtn').onclick = async () => {
   if (!me.pw) {
     const r = await ask({ title: 'Set a password', message: 'You can then sign in with Google or with this password.', ok: 'Set password',
       fields: [{ label: 'New password', type: 'password', autocomplete: 'new-password' }, { label: 'Confirm password', type: 'password', autocomplete: 'new-password' }],
-      validate: v => v[0].length < 6 ? 'Use at least 6 characters.' : v[0] !== v[1] ? 'The passwords don’t match.' : '' });
+      validate: v => v[0].length < MIN_PW ? `Use at least ${MIN_PW} characters.` : v[0] !== v[1] ? 'The passwords don’t match.' : '' });
     if (!r) return;
     me.pw = await makeSecret(r[0]); const code = await setRecovery(me); await saveMe(); syncSecurity();
     await ask({ title: 'Save your recovery code', message: 'If you forget your password, this code lets you reset it.', extra: codeBlock(code), ok: 'I saved it', cancel: null });
@@ -1422,7 +1461,7 @@ $('#chgPwBtn').onclick = async () => {
   }
   const r = await ask({ title: 'Change password', ok: 'Change password',
     fields: [{ label: 'Current password', type: 'password', autocomplete: 'current-password' }, { label: 'New password', type: 'password', autocomplete: 'new-password' }, { label: 'Confirm new password', type: 'password', autocomplete: 'new-password' }],
-    validate: async v => !(await checkSecret(v[0], me.pw)) ? 'Your current password isn’t right.' : v[1].length < 6 ? 'Use at least 6 characters.' : v[1] !== v[2] ? 'The new passwords don’t match.' : '' });
+    validate: async v => !(await checkSecret(v[0], me.pw)) ? 'Your current password isn’t right.' : v[1].length < MIN_PW ? `Use at least ${MIN_PW} characters.` : v[1] !== v[2] ? 'The new passwords don’t match.' : '' });
   if (!r) return;
   me.pw = await makeSecret(r[1]); await saveMe(); toast('Password changed');
 };
@@ -1485,7 +1524,15 @@ $('#sigSave').onclick = async () => {
 };
 
 /* backup & restore */
+async function backupKey(password, salt, iter) {
+  const base = await crypto.subtle.importKey('raw', enc.encode(password), 'PBKDF2', false, ['deriveKey']);
+  return crypto.subtle.deriveKey({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations: iter }, base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+}
 $('#backupBtn').onclick = async () => {
+  const r = await ask({ title: 'Protect your backup', message: 'Your backup is encrypted with this password. You’ll need it to restore. It can’t be recovered if you forget it.', ok: 'Save backup',
+    fields: [{ label: 'Backup password', type: 'password', autocomplete: 'new-password' }, { label: 'Confirm password', type: 'password', autocomplete: 'new-password' }],
+    validate: v => v[0].length < MIN_PW ? `Use at least ${MIN_PW} characters.` : v[0] !== v[1] ? 'The passwords don’t match.' : '' });
+  if (!r) return;
   const msg = $('#backupMsg'); msg.className = 'status'; msg.textContent = 'Preparing backup…';
   try {
     const out = { app: 'stackscan', version: 2, exportedAt: new Date().toISOString(), profile: { name: me.name, email: me.email, avatar: me.avatar, signature: me.signature, sigW: me.sigW, sigH: me.sigH, settings: me.settings }, docs: [] };
@@ -1495,7 +1542,10 @@ $('#backupBtn').onclick = async () => {
       if (d.deletedAt) continue;
       out.docs.push({ name: d.name, createdAt: d.createdAt, updatedAt: d.updatedAt, starred: d.starred, text: d.text, sample: d.sample, pages: pg });
     }
-    const blob = new Blob([JSON.stringify(out)], { type: 'application/json' });
+    msg.textContent = 'Encrypting backup…';
+    const salt = crypto.getRandomValues(new Uint8Array(16)), iv = crypto.getRandomValues(new Uint8Array(12));
+    const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await backupKey(r[0], salt, KDF_ITER), enc.encode(JSON.stringify(out)));
+    const blob = new Blob([JSON.stringify({ app: 'stackscan', version: 3, enc: 'AES-256-GCM', kdf: 'PBKDF2-SHA256', iter: KDF_ITER, salt: b64(salt), iv: b64(iv), data: b64(ct) })], { type: 'application/json' });
     downloadBlob(blob, `Stackscan backup ${new Date().toISOString().slice(0, 10)}.json`);
     msg.textContent = `Saved a backup of ${plural(out.docs.length, 'document')} (${fmtBytes(blob.size)}).`;
   } catch (e) { msg.className = 'status err'; msg.textContent = 'Couldn’t make the backup. Try again.'; }
@@ -1505,7 +1555,18 @@ $('#restoreInput').onchange = async e => {
   const f = e.target.files[0]; e.target.value = ''; if (!f) return;
   const msg = $('#backupMsg'); msg.className = 'status'; msg.textContent = 'Restoring…';
   try {
-    const data = JSON.parse(await f.text());
+    let data = JSON.parse(await f.text());
+    if (data && data.app === 'stackscan' && data.enc === 'AES-256-GCM') {
+      let plain = null;
+      const r = await ask({ title: 'Backup password', message: 'Enter the password you chose when you saved this backup.', ok: 'Restore', fields: [{ label: 'Backup password', type: 'password', autocomplete: 'off' }],
+        validate: async v => {
+          try { plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(data.iv) }, await backupKey(v[0], unb64(data.salt), Math.min(+data.iter || KDF_ITER, 5e6)), unb64(data.data)); return ''; }
+          catch (e2) { return 'That password doesn’t open this backup.'; }
+        } });
+      if (!r || !plain) { msg.textContent = 'Restore cancelled.'; return; }
+      msg.textContent = 'Restoring…';
+      data = JSON.parse(new TextDecoder().decode(plain));
+    }
     if (data.app !== 'stackscan' || !Array.isArray(data.docs)) throw new Error('format');
     let count = 0;
     for (const bd of data.docs) {
@@ -1519,9 +1580,10 @@ $('#restoreInput').onchange = async e => {
       }
       await DB.put('docs', d); count++;
     }
-    if (data.profile && !me.signature && data.profile.signature) { me.signature = data.profile.signature; me.sigW = data.profile.sigW; me.sigH = data.profile.sigH; await saveMe(); refreshSig(); }
+    const ps = data.profile && data.profile.signature;
+    if (!me.signature && typeof ps === 'string' && /^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(ps) && ps.length < 2e6) { me.signature = ps; me.sigW = Math.min(4000, +data.profile.sigW || 900); me.sigH = Math.min(4000, +data.profile.sigH || 300); await saveMe(); refreshSig(); }
+    await openProfile();
     msg.textContent = `Restored ${plural(count, 'document')}. You’ll find them in your library.`;
-    openProfile();
   } catch (err) { msg.className = 'status err'; msg.textContent = 'That file isn’t a Stackscan backup, or it’s damaged.'; }
 };
 
