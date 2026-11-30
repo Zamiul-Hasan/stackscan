@@ -1,0 +1,164 @@
+/* =====================================================================
+   Stackscan — motion
+   Every animation lives here. Turned off by the "Reduce animations"
+   setting (html.reduce-motion) and by the system's reduced-motion option.
+   ===================================================================== */
+:root{--ease-out:cubic-bezier(.16,1,.3,1);--ease-spring:cubic-bezier(.34,1.56,.64,1);--ease-in:cubic-bezier(.4,0,1,1)}
+
+/* ---------- shared keyframes ---------- */
+@keyframes fadeIn{from{opacity:0}}
+@keyframes fadeOut{to{opacity:0}}
+@keyframes rise{from{opacity:0;transform:translateY(18px) scale(.97)}}
+@keyframes popIn{0%{opacity:0;transform:scale(.6) rotate(-4deg)}60%{opacity:1;transform:scale(1.04) rotate(.5deg)}100%{transform:none}}
+@keyframes spin{to{transform:rotate(1turn)}}
+@keyframes beam{from{top:6%}to{top:92%}}
+@keyframes shimmer{to{background-position:-200% 0}}
+@keyframes skel{from{background-position:100% 0}to{background-position:-100% 0}}
+@keyframes draw{to{stroke-dashoffset:0}}
+@keyframes ring{from{opacity:.75;transform:scale(.94)}to{opacity:0;transform:scale(1.25)}}
+
+/* ---------- ambient night glow ---------- */
+.g1{animation:drift-a 22s ease-in-out infinite alternate}
+.g2{animation:drift-b 26s ease-in-out infinite alternate}
+.g3{animation:drift-c 30s ease-in-out infinite alternate}
+@keyframes drift-a{to{transform:translate(12vw,10vh) scale(1.1)}}
+@keyframes drift-b{to{transform:translate(-14vw,-8vh) scale(.9)}}
+@keyframes drift-c{to{transform:translate(10vw,-12vh) scale(1.15)}}
+body{transition:background-color .4s ease,color .4s ease}
+
+/* ---------- screen transitions ---------- */
+@keyframes enterFwd{from{opacity:0;transform:translateX(30px)}}
+@keyframes enterBack{from{opacity:0;transform:translateX(-30px)}}
+@keyframes enterFade{from{opacity:0;transform:translateY(14px) scale(.99)}}
+.view.enter-fwd{animation:enterFwd .45s var(--ease-out) both}
+.view.enter-back{animation:enterBack .45s var(--ease-out) both}
+.view.enter-fade{animation:enterFade .55s var(--ease-out) both}
+.stagger{animation:rise .55s var(--ease-out) both;animation-delay:calc(var(--i,0) * 45ms + 60ms)}
+.card-p.pop{animation:popIn .55s var(--ease-spring) both}
+.leaving{animation:leave .26s var(--ease-in) forwards;pointer-events:none}
+@keyframes leave{to{opacity:0;transform:scale(.7) translateY(10px)}}
+.zoom-ghost{position:fixed;z-index:40;object-fit:contain;border-radius:12px;pointer-events:none;box-shadow:0 30px 80px rgba(0,0,0,.5)}
+
+/* library entrance choreography */
+.view.enter-fade .hello,.view.enter-back .hello,.view.enter-fwd .hello{animation:rise .6s .05s var(--ease-out) both}
+.view:not(#authView) .stat{animation:rise .55s var(--ease-out) both}
+.stat:nth-child(2){animation-delay:.06s}.stat:nth-child(3){animation-delay:.12s}
+.qa{animation:rise .55s var(--ease-out) both}
+.qa:nth-child(1){animation-delay:.08s}.qa:nth-child(2){animation-delay:.12s}.qa:nth-child(3){animation-delay:.16s}.qa:nth-child(4){animation-delay:.2s}
+.qa-scan .beam{animation:beam 1.6s ease-in-out infinite alternate}
+.qa-ic svg{transition:transform .35s var(--ease-spring)}
+
+/* ---------- tactile feedback ---------- */
+.btn,.icon-btn,.chip-btn,.chip-sel,.chip-check,.acct,.ed-btn,.chip,.avatar,.link,.tab,.vt,.qa,.li-btn,.nav-btn,.db-btn,.theme-pick label{transition:transform .2s var(--ease-out),box-shadow .25s ease,background-color .25s ease,border-color .25s ease,color .25s ease,opacity .2s}
+.btn:active:not(:disabled),.icon-btn:active,.chip-btn:active,.acct:active,.ed-btn:active,.chip:active,.tab:active,.vt:active,.qa:active,.nav-btn:active,.db-btn:active,.theme-pick label:active{transform:scale(.94)}
+.li-btn:active{transform:scale(.985)}
+.cover,.thumb,.add-tile,.stat{transition:transform .3s var(--ease-out),box-shadow .3s ease,border-color .25s ease,background-color .25s ease}
+@media (hover:hover){
+  .btn.primary:hover:not(:disabled){box-shadow:0 10px 26px color-mix(in srgb,var(--accent) 45%,transparent);transform:translateY(-1px)}
+  .cover:hover,.thumb:hover{transform:translateY(-5px);box-shadow:var(--shadow-lg);border-color:var(--line-2)}
+  .qa:hover{transform:translateY(-3px);border-color:var(--line-2)}
+  .qa:hover .qa-ic svg{transform:scale(1.15) rotate(-8deg)}
+  .acct:hover{transform:translateX(3px)}
+  .avatar:hover{box-shadow:0 0 0 3px var(--bg),0 0 0 5px var(--accent)}
+  .stat:hover{transform:translateY(-2px)}
+}
+.star.pop svg{animation:starPop .5s var(--ease-spring)}
+@keyframes starPop{0%{transform:scale(.4) rotate(-30deg)}70%{transform:scale(1.4) rotate(10deg)}100%{transform:none}}
+.toggle span,.toggle span::after{transition:background-color .25s ease,transform .35s var(--ease-spring)}
+
+/* ---------- navigation ---------- */
+.nav-ind,.tab-ind{transition:left .45s var(--ease-spring),width .45s var(--ease-spring),opacity .2s}
+.tabbar:not([hidden]) .tabbar-in,.docbar:not([hidden]) .docbar-in{animation:barIn .6s var(--ease-out) both}
+@keyframes barIn{from{opacity:0;transform:translateY(40px)}}
+.nav-scan{transition:transform .3s var(--ease-spring),box-shadow .3s}
+.nav-scan:hover{transform:translateY(-3px) rotate(-4deg)}
+.nav-scan:active{transform:scale(.9)}
+.nav-scan.pulse .ring{animation:ring 1.9s var(--ease-out) infinite}
+.nav-btn svg{transition:transform .35s var(--ease-spring)}
+.nav-btn[aria-current="page"] svg{transform:translateY(-1px) scale(1.08)}
+.tab{transition:color .3s ease,background-color .25s ease,border-color .25s ease,transform .2s var(--ease-out)}
+
+/* ---------- sheets, dialogs, toasts ---------- */
+@keyframes sheetUp{from{transform:translateY(100%)}}
+@keyframes sheetDown{to{transform:translateY(100%)}}
+@keyframes dialogIn{from{opacity:0;transform:translateY(16px) scale(.95)}}
+@keyframes dialogOut{to{opacity:0;transform:translateY(10px) scale(.97)}}
+.sheet{animation:fadeIn .25s ease both}
+.sheet .panel{animation:sheetUp .5s var(--ease-out) both}
+.sheet.closing{animation:fadeOut .22s ease both}
+.sheet.closing .panel{animation:sheetDown .22s var(--ease-in) both}
+@media (min-width:700px){.sheet .panel{animation-name:dialogIn;animation-duration:.4s}.sheet.closing .panel{animation-name:dialogOut}}
+.modal .panel{animation-name:dialogIn;animation-duration:.4s}
+.modal.closing .panel{animation-name:dialogOut}
+.menu-list button{animation:rise .4s var(--ease-out) both}
+.menu-list button:nth-child(2){animation-delay:.03s}.menu-list button:nth-child(3){animation-delay:.06s}.menu-list button:nth-child(4){animation-delay:.09s}
+.menu-list button:nth-child(5){animation-delay:.12s}.menu-list button:nth-child(6){animation-delay:.15s}.menu-list button:nth-child(n+7){animation-delay:.18s}
+@keyframes toastIn{from{opacity:0;transform:translate(-50%,18px) scale(.95)}}
+.toast{animation:toastIn .4s var(--ease-spring) both}
+.drop:not([hidden]) > div{animation:popIn .4s var(--ease-spring) both}
+
+/* ---------- progress & feedback ---------- */
+.progress i{animation:shimmer 1.2s linear infinite;transition:width .4s var(--ease-out)}
+.done-check circle{stroke-dasharray:64;stroke-dashoffset:64;animation:draw .5s var(--ease-out) forwards}
+.done-check path{stroke-dasharray:16;stroke-dashoffset:16;animation:draw .35s .35s var(--ease-out) forwards}
+.skel{animation:skel 1.3s ease-in-out infinite}
+.skel:nth-child(2){animation-delay:.1s}.skel:nth-child(3){animation-delay:.2s}
+.beam{animation:beam 1.6s ease-in-out infinite alternate}
+.spinner{animation:spin .8s linear infinite}
+.g-dot{animation:spin 1s linear infinite}
+.gbtn{animation:fadeIn .4s ease both}
+/* PDF assembling: pages fly into the document */
+.asm-art .pg{animation:fly 1.5s var(--ease-in) infinite}
+.asm-art .p2{animation-delay:.25s}.asm-art .p3{animation-delay:.5s}
+@keyframes fly{0%{opacity:0;transform:translate(-20px,0) rotate(-12deg)}20%{opacity:1}75%{opacity:1}100%{opacity:0;transform:translate(150px,-4px) rotate(6deg) scale(.6)}}
+.pdf-doc{animation:thump 1.5s var(--ease-out) infinite;animation-delay:.9s}
+@keyframes thump{0%,100%{transform:none}10%{transform:scale(1.1) rotate(-3deg)}25%{transform:none}}
+
+/* ---------- sign-in hero ---------- */
+.doc-art{animation:docIn .8s var(--ease-spring) both}
+.doc-art i{transform-origin:left;animation:lineIn .5s var(--ease-out) both}
+.doc-art i:nth-child(1){animation-delay:.35s}.doc-art i:nth-child(2){animation-delay:.45s}.doc-art i:nth-child(3){animation-delay:.52s}
+.doc-art i:nth-child(4){animation-delay:.59s}.doc-art i:nth-child(5){animation-delay:.66s}.doc-art i:nth-child(6){animation-delay:.73s}
+.doc-art .beam{animation-delay:.9s;animation-duration:1.8s}
+@keyframes docIn{from{opacity:0;transform:translateY(24px) rotate(-6deg) scale(.85)}}
+@keyframes lineIn{from{transform:scaleX(0)}}
+.f1{animation:drift1 6s ease-in-out infinite}
+.f2{animation:drift2 7s ease-in-out infinite}
+.f3{animation:drift1 8s -2s ease-in-out infinite}
+@keyframes drift1{50%{transform:translate(-6px,-8px) rotate(-18deg)}}
+@keyframes drift2{50%{transform:translate(6px,-10px) rotate(16deg)}}
+.auth-brand h1{animation:rise .6s .15s var(--ease-out) both}
+.auth-brand p{animation:rise .6s .25s var(--ease-out) both}
+.auth .card{animation:rise .7s .32s var(--ease-out) both}
+.auth-note{animation:fadeIn .8s .6s ease both}
+
+/* ---------- profile ---------- */
+.avatar-edit .ring{animation:spin 6s linear infinite}
+.p-card{animation:rise .6s var(--ease-out) both}
+.p-card .avatar.lg{animation:popIn .6s .1s var(--ease-spring) both}
+.tile{animation:rise .5s var(--ease-out) both}
+.tile:nth-child(1){animation-delay:.08s}.tile:nth-child(2){animation-delay:.14s}.tile:nth-child(3){animation-delay:.2s}
+.group{animation:rise .55s var(--ease-out) both}
+.group:nth-of-type(1){animation-delay:.12s}.group:nth-of-type(2){animation-delay:.16s}.group:nth-of-type(3){animation-delay:.2s}
+.group:nth-of-type(4){animation-delay:.24s}.group:nth-of-type(5){animation-delay:.28s}.group:nth-of-type(6){animation-delay:.32s}
+.theme-pick .sw{transition:transform .35s var(--ease-spring)}
+.theme-pick input:checked + label .sw{transform:scale(1.04)}
+
+/* ---------- editor ---------- */
+.editor{animation:fadeIn .25s ease both}
+.ed-foot{animation:rise .45s var(--ease-out) both}
+.ed-steps .st-ind{transition:transform .45s var(--ease-spring)}
+.ed-steps .st{transition:color .3s}
+#edPreview:not([hidden]){animation:enterFade .45s var(--ease-out) both}
+.frame:not([hidden]){animation:fadeIn .35s ease both}
+.ants{stroke-dasharray:var(--dash) var(--dash);animation:ants 1s linear infinite}
+@keyframes ants{to{stroke-dashoffset:calc(var(--dash) * -2)}}
+.handle{transform-box:fill-box;transform-origin:center;animation:handleIn .5s var(--ease-spring) both}
+.handle:nth-of-type(2){animation-delay:.05s}.handle:nth-of-type(3){animation-delay:.1s}.handle:nth-of-type(4){animation-delay:.15s}
+@keyframes handleIn{from{transform:scale(0)}}
+.chip{transition:transform .25s var(--ease-spring),color .2s}
+.chip[aria-pressed="true"]{transform:translateY(-3px)}
+
+/* ---------- turn it all off ---------- */
+html.reduce-motion *,html.reduce-motion *::before,html.reduce-motion *::after{animation:none!important;transition:none!important}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}

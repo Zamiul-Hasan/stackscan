@@ -8,7 +8,7 @@ const I = window.Img;
 const FNAME = Object.fromEntries(I.FILTERS);
 const SHORT = { original: 'Original', magic: 'Magic', gray: 'Gray', bw: 'B&W' };
 const MAX_SRC = 2400, SMALL = 1000;
-const DEFAULTS = { filter: 'magic', autocrop: true, size: 'a4', orient: 'auto', margin: '0', quality: 'high', theme: 'system',
+const DEFAULTS = { filter: 'magic', autocrop: true, size: 'a4', orient: 'auto', margin: '0', quality: 'high', theme: 'dark', themeV2: true, reduceMotion: false, libView: 'grid',
   autolock: 0, pageNumbers: false, sigWhere: 'none', sigPos: 'br', ocrLang: 'eng' };
 const newId = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2));
 
@@ -102,7 +102,7 @@ function ask({ title, message = '', fields = [], ok = 'OK', cancel = 'Cancel', d
   });
 }
 let modalCancel = null;
-const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+const reducedMotion = () => document.documentElement.classList.contains('reduce-motion') || matchMedia('(prefers-reduced-motion: reduce)').matches;
 function openSheet(sel) { const el = $(sel); el.classList.remove('closing'); el.hidden = false; }
 function closeSheet(sel, instant) {
   const el = $(sel);
@@ -115,7 +115,7 @@ function showMenu(title, items) {
   $('#menuTitle').textContent = title;
   const list = $('#menuList'); list.textContent = '';
   for (const it of items) {
-    const b = h('button', { class: it.danger ? 'danger' : '', html: it.icon ? icon(it.icon) : '' }, it.label);
+    const b = h('button', { class: (it.danger ? 'danger' : '') + (it.on ? ' on' : ''), html: it.icon ? icon(it.icon) : '' }, it.dot ? h('span', { class: 'dot', style: `background:${it.dot}` }) : null, it.label, it.on ? ' ✓' : '');
     b.onclick = () => { closeSheet('#menu'); it.fn(); };
     list.append(b);
   }
@@ -196,7 +196,7 @@ async function bioCheck(user) {
 /* ---------- Google sign-in (Google Identity Services) ---------- */
 const GCID = ((window.STACKSCAN_CONFIG || {}).googleClientId || '').trim();
 let gsiP = null, googleCtx = null;
-const isDark = () => { const t = document.documentElement.getAttribute('data-theme'); return t ? t === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches; };
+const isDark = () => { const t = document.documentElement.getAttribute('data-theme') || 'dark'; return t === 'system' ? !matchMedia('(prefers-color-scheme: light)').matches : t !== 'light'; };
 function loadGsi() {
   if (!GCID) return Promise.reject(new Error('not configured'));
   return gsiP ||= new Promise((res, rej) => {
@@ -266,13 +266,35 @@ function saveSession(id, remember) { try { localStorage.removeItem(SKEY); sessio
 function readSession() { try { return localStorage.getItem(SKEY) || sessionStorage.getItem(SKEY); } catch (e) { return null; } }
 function clearSession() { try { localStorage.removeItem(SKEY); sessionStorage.removeItem(SKEY); } catch (e) {} }
 const saveMe = () => DB.put('users', me);
-function applyTheme(t) { if (!t || t === 'system') document.documentElement.removeAttribute('data-theme'); else document.documentElement.setAttribute('data-theme', t); }
+function applyTheme(t) {
+  t = t || 'dark';
+  document.documentElement.setAttribute('data-theme', t);
+  try { localStorage.setItem('stackscan.theme', t); } catch (e) {}
+  const m = document.querySelector('meta[name="theme-color"]'); if (m) m.content = isDark() ? '#0A0D18' : '#EEF1F8';
+}
+function applyMotion(reduce) {
+  document.documentElement.classList.toggle('reduce-motion', !!reduce);
+  try { localStorage.setItem('stackscan.motion', reduce ? 'reduce' : ''); } catch (e) {}
+}
 const DEPTH = { authView: 0, libraryView: 1, docView: 2, profileView: 2 };
 let animateNext = false;
+function slideInd(ind, target, instant) {
+  if (!ind || !target) return;
+  const pr = ind.parentElement, r = target.getBoundingClientRect(), pr0 = pr.getBoundingClientRect();
+  if (!r.width) return;
+  if (instant) { ind.style.transition = 'none'; requestAnimationFrame(() => requestAnimationFrame(() => ind.style.transition = '')); }
+  ind.style.left = (r.left - pr0.left + pr.scrollLeft) + 'px'; ind.style.width = r.width + 'px';
+}
+function setNav(id) {
+  for (const b of ['navHome', 'navProfile']) $('#' + b).setAttribute('aria-current', b === id ? 'page' : 'false');
+  requestAnimationFrame(() => slideInd($('#navInd'), $('#' + id), !$('#navInd').style.width));
+}
 function show(v) {
   const prev = curView;
   for (const id of ['authView', 'libraryView', 'docView', 'profileView']) $('#' + id).hidden = id !== v;
-  $('#dock').hidden = !(v === 'libraryView' || v === 'docView');
+  $('#nav').hidden = !(v === 'libraryView' || v === 'profileView');
+  $('#docBar').hidden = v !== 'docView';
+  if (v === 'libraryView' || v === 'profileView') setNav(v === 'libraryView' ? 'navHome' : 'navProfile');
   if (prev !== v) {
     scrollTo(0, 0);
     const el = $('#' + v), dir = prev == null || v === 'authView' || prev === 'authView' ? 'fade' : DEPTH[v] >= DEPTH[prev] ? 'fwd' : 'back';
@@ -283,7 +305,7 @@ function show(v) {
 }
 function closeOverlays() {
   if (!$('#editor').hidden) closeEditor();
-  for (const id of ['#sheet', '#ocrSheet', '#menu', '#iosHint']) closeSheet(id, true);
+  for (const id of ['#sheet', '#ocrSheet', '#sigSheet', '#menu', '#iosHint']) closeSheet(id, true);
   if (!$('#modal').hidden && modalCancel) modalCancel();
 }
 const navPush = () => { try { history.pushState({ stackscan: 1 }, ''); } catch (e) {} };
@@ -438,13 +460,15 @@ function codeBlock(code) {
 async function signedIn(u, remember) {
   me = await DB.get('users', u.id) || u;
   me.settings = { ...DEFAULTS, ...(me.settings || {}) };
+  if (!me.settings.themeV2) { me.settings.theme = 'dark'; me.settings.themeV2 = true; }
+  if (!Array.isArray(me.folders)) me.folders = [];
   me.lastLogin = Date.now(); await saveMe();
   lastActive = Date.now();
   if (isLocked) {
     isLocked = false;
     if (appReady) { show(viewBeforeLock); if (viewBeforeLock === 'libraryView') renderLibrary(); return; }
   } else saveSession(me.id, remember);
-  applyTheme(me.settings.theme);
+  applyTheme(me.settings.theme); applyMotion(me.settings.reduceMotion);
   await migrateLegacy();
   appReady = true;
   await showLibrary();
@@ -454,7 +478,7 @@ async function signOut() {
   if (currentDoc) await flushSave();
   closeOverlays();
   clearSession(); me = null; isLocked = false; appReady = false; currentDoc = null; pages = []; docs = [];
-  applyTheme('system');
+  applyTheme('dark'); applyMotion(false);
   renderAuth('auto');
 }
 function lock() {
@@ -528,39 +552,117 @@ async function showLibrary() {
   show('libraryView'); renderLibrary();
 }
 function greeting() { const hr = new Date().getHours(); return hr >= 5 && hr < 12 ? 'Good morning' : hr >= 12 && hr < 18 ? 'Good afternoon' : 'Good evening'; }
+const FOLDER_COLORS = ['#7D8DFF', '#FFD43B', '#4ADE9B', '#FF8A65', '#E879F9', '#38BDF8', '#F87171'];
+let activeTab = 'all';
+const folderById = id => (me && me.folders || []).find(f => f.id === id);
 function renderLibrary() {
   setAvatar($('#avatarBtn'), me);
+  $('#helloDate').textContent = new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' });
   $('#helloName').textContent = `${greeting()}, ${me.name.split(' ')[0]}`;
   const pc = docs.reduce((a, d) => a + d.pageIds.length, 0);
-  $('#helloStats').textContent = `${plural(docs.length, 'document')} · ${plural(pc, 'page')}`;
-  const q = $('#search').value.trim().toLowerCase(), starOnly = $('#starFilter').getAttribute('aria-pressed') === 'true', sort = $('#sort').value;
-  const list = docs.filter(d => (!starOnly || d.starred) && (!q || d.name.toLowerCase().includes(q) || (d.text || '').toLowerCase().includes(q)));
-  list.sort(sort === 'name' ? (a, b) => a.name.localeCompare(b.name) : sort === 'oldest' ? (a, b) => a.createdAt - b.createdAt : (a, b) => b.updatedAt - a.updatedAt);
-  const box = $('#docs'); box.textContent = '';
-  if (!docs.length) box.append(h('div', { class: 'empty' }, h('h2', { text: 'No documents yet' }), h('p', { text: 'Tap Scan to photograph a document, or Import images to turn photos from your gallery into a PDF.' })));
-  else if (!list.length) box.append(h('div', { class: 'empty' }, h('h2', { text: 'Nothing found' }), h('p', { text: q ? `No document name or scanned text matches “${q}”.` : 'You haven’t starred any documents yet. Tap the star under a document to keep it here.' })));
+  if (animateNext) { countUp($('#stDocsL'), docs.length); countUp($('#stPagesL'), pc); countUp($('#stFoldersL'), me.folders.length); }
+  else { $('#stDocsL').textContent = docs.length; $('#stPagesL').textContent = pc; $('#stFoldersL').textContent = me.folders.length; }
+  if (activeTab !== 'all' && activeTab !== 'starred' && !folderById(activeTab)) activeTab = 'all';
+  renderTabs();
+  const listView = me.settings.libView === 'list';
+  $('#vtGrid').setAttribute('aria-pressed', String(!listView)); $('#vtList').setAttribute('aria-pressed', String(listView));
+  const q = $('#search').value.trim().toLowerCase(), sort = $('#sort').value;
+  const inTab = d => activeTab === 'all' || (activeTab === 'starred' ? d.starred : d.folderId === activeTab);
+  const list = docs.filter(d => inTab(d) && (!q || d.name.toLowerCase().includes(q) || (d.text || '').toLowerCase().includes(q)));
+  list.sort(sort === 'name' ? (a, b) => a.name.localeCompare(b.name) : sort === 'oldest' ? (a, b) => a.createdAt - b.createdAt : sort === 'pages' ? (a, b) => b.pageIds.length - a.pageIds.length : (a, b) => b.updatedAt - a.updatedAt);
+  $('#docCount').textContent = list.length;
+  const box = $('#docs'); box.textContent = ''; box.classList.toggle('list', listView);
   const stag = animateNext; animateNext = false;
-  if (!docs.length) $('#docs .empty').prepend(emptyArt());
+  const f = folderById(activeTab);
+  if (!docs.length) box.append(h('div', { class: 'empty' }, emptyArt(), h('h2', { text: 'No documents yet' }), h('p', { text: 'Tap the scan button to photograph a document, or Import to turn photos from your gallery into a PDF.' })));
+  else if (!list.length) box.append(h('div', { class: 'empty' }, emptyArt(), h('h2', { text: q ? 'Nothing found' : f ? `“${f.name}” is empty` : 'No starred documents' }),
+    h('p', { text: q ? `No document name or scanned text matches “${q}”.` : f ? 'Open a document’s menu (⋯) and choose “Move to folder”, or scan while this folder is selected.' : 'Tap the star under a document to keep it here.' })));
   list.forEach((d, idx) => {
-    const cover = h('button', { class: 'cover', 'aria-label': `Open ${d.name}`, onclick: () => openDoc(d) });
+    const cover = h('button', { class: 'cover', 'aria-label': `Open ${d.name}` });
+    cover.onclick = () => openDoc(d, null, cover);
     if (d.cover) cover.append(h('img', { src: d.cover, alt: '' })); else cover.append(h('span', { class: 'ph', html: icon('i-pdf') }));
     if (d.sample) cover.append(h('span', { class: 'badge', text: 'Sample' }));
+    const df = folderById(d.folderId);
+    if (df && activeTab !== df.id) cover.append(h('span', { class: 'fold' }, h('i', { style: `background:${df.color}` }), df.name));
     cover.append(h('span', { class: 'stack', text: `${d.pageIds.length} p` }));
     const textHit = q && !d.name.toLowerCase().includes(q);
     const star = h('button', { class: 'icon-btn sm star', 'aria-pressed': String(!!d.starred), 'aria-label': d.starred ? `Unstar ${d.name}` : `Star ${d.name}`, html: icon('i-star') });
-    star.onclick = async () => { d.starred = !d.starred; star.setAttribute('aria-pressed', String(d.starred)); star.classList.remove('pop'); void star.offsetWidth; star.classList.add('pop'); await DB.put('docs', d); setTimeout(renderLibrary, starOnly ? 250 : 0); };
+    star.onclick = async () => { d.starred = !d.starred; star.setAttribute('aria-pressed', String(d.starred)); star.classList.remove('pop'); void star.offsetWidth; star.classList.add('pop'); await DB.put('docs', d); setTimeout(renderLibrary, activeTab === 'starred' ? 350 : 0); };
     const more = h('button', { class: 'icon-btn sm', 'aria-label': `More options for ${d.name}`, html: icon('i-dots'), onclick: () => docMenu(d) });
+    const sub = textHit ? 'Found in scanned text' : listView ? `${plural(d.pageIds.length, 'page')} · ${fmtDate(d.updatedAt)}${df ? ' · ' + df.name : ''}` : fmtDate(d.updatedAt);
     box.append(h('div', { class: 'doc-card' + (stag ? ' stagger' : ''), style: `--i:${Math.min(idx, 12)}` }, cover,
-      h('div', { class: 'doc-meta' }, h('div', { class: 't' }, h('b', { text: d.name }), h('small', { text: textHit ? 'Found in scanned text' : fmtDate(d.updatedAt) })), star, more)));
+      h('div', { class: 'doc-meta' }, h('div', { class: 't' }, h('b', { text: d.name }), h('small', { text: sub })), star, more)));
   });
   $('#camBtn').classList.toggle('pulse', !docs.length);
 }
+function renderTabs() {
+  const tabs = $('#tabs'), ind = $('#tabInd');
+  tabs.querySelectorAll('.tab').forEach(t => t.remove());
+  const mk = (id, label, extra, count) => {
+    const t = h('button', { class: 'tab', role: 'tab', 'aria-selected': String(activeTab === id), 'data-id': id }, extra, label, count != null ? h('small', { text: count }) : null);
+    t.onclick = () => { activeTab = id; animateNext = true; renderLibrary(); const sel = $('#tabs .tab[aria-selected="true"]'); if (sel) sel.scrollIntoView({ block: 'nearest', inline: 'center', behavior: reducedMotion() ? 'auto' : 'smooth' }); };
+    tabs.append(t); return t;
+  };
+  mk('all', 'All', null, docs.length);
+  mk('starred', 'Starred', h('span', { html: icon('i-star'), style: 'display:contents' }), docs.filter(d => d.starred).length);
+  for (const f of me.folders) mk(f.id, f.name, h('i', { class: 'dot', style: `background:${f.color}` }), docs.filter(d => d.folderId === f.id).length);
+  const add = h('button', { class: 'tab add', html: icon('i-plus') }, 'Folder'); add.onclick = () => newFolder(); tabs.append(add);
+  $('#folderMore').hidden = !folderById(activeTab);
+  const sel = tabs.querySelector('.tab[aria-selected="true"]');
+  requestAnimationFrame(() => slideInd(ind, sel, !ind.style.width));
+}
+async function newFolder(thenMove) {
+  let color = FOLDER_COLORS[me.folders.length % FOLDER_COLORS.length];
+  const pick = h('div', { class: 'color-pick', role: 'radiogroup', 'aria-label': 'Folder color' });
+  FOLDER_COLORS.forEach(c => { const b = h('button', { type: 'button', style: `background:${c}`, 'aria-label': 'Folder color', 'aria-pressed': String(c === color) }); b.onclick = () => { color = c; pick.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', String(x === b))); }; pick.append(b); });
+  const r = await ask({ title: 'New folder', message: 'Group related documents, like “Receipts”, “Class notes” or “ID cards”.', fields: [{ label: 'Folder name', max: 40 }], extra: pick, ok: 'Create folder',
+    validate: v => !v[0].trim() ? 'Enter a folder name.' : me.folders.some(f => f.name.toLowerCase() === v[0].trim().toLowerCase()) ? 'You already have a folder with that name.' : '' });
+  if (!r) return null;
+  const f = { id: newId(), name: r[0].trim(), color };
+  me.folders.push(f); await saveMe();
+  if (thenMove) await thenMove(f);
+  else { activeTab = f.id; animateNext = true; if (curView === 'libraryView') renderLibrary(); toast(`Folder “${f.name}” created`); }
+  return f;
+}
+async function moveToFolder(d) {
+  const set = async f => { d.folderId = f ? f.id : null; await DB.put('docs', d); if (currentDoc === d) updateDocHeader(); if (curView === 'libraryView') renderLibrary(); toast(f ? `Moved to “${f.name}”` : 'Removed from folder'); };
+  showMenu(`Move “${d.name}”`, [
+    ...me.folders.map(f => ({ label: f.name, dot: f.color, on: d.folderId === f.id, fn: () => set(f) })),
+    { label: 'No folder', icon: 'i-page', on: !d.folderId, fn: () => set(null) },
+    { label: 'New folder…', icon: 'i-plus', fn: () => newFolder(set) }
+  ]);
+}
+$('#folderMore').onclick = () => {
+  const f = folderById(activeTab); if (!f) return;
+  showMenu(f.name, [
+    { label: 'Rename folder', icon: 'i-pen', fn: async () => {
+      const r = await ask({ title: 'Rename folder', fields: [{ label: 'Folder name', value: f.name, max: 40 }], ok: 'Rename', validate: v => v[0].trim() ? '' : 'Enter a name.' });
+      if (r) { f.name = r[0].trim(); await saveMe(); renderLibrary(); } } },
+    { label: 'Delete folder', icon: 'i-del', danger: true, fn: async () => {
+      const n = docs.filter(d => d.folderId === f.id);
+      const ok = await ask({ title: `Delete “${f.name}”?`, message: n.length ? `The ${plural(n.length, 'document')} inside will stay in your library, just without a folder.` : 'The folder is empty.', ok: 'Delete folder', danger: true });
+      if (!ok) return;
+      for (const d of n) { d.folderId = null; await DB.put('docs', d); }
+      me.folders = me.folders.filter(x => x.id !== f.id); await saveMe(); activeTab = 'all'; renderLibrary(); toast('Folder deleted'); } }
+  ]);
+};
 function emptyArt() {
   return h('div', { class: 'doc-art sm', 'aria-hidden': 'true' }, h('i'), h('i'), h('i'), h('i'), h('span', { class: 'beam' }));
 }
 $('#search').addEventListener('input', () => renderLibrary());
-$('#sort').addEventListener('change', () => renderLibrary());
-$('#starFilter').onclick = e => { const b = e.currentTarget; b.setAttribute('aria-pressed', String(b.getAttribute('aria-pressed') !== 'true')); renderLibrary(); };
+$('#sort').addEventListener('change', () => { animateNext = true; renderLibrary(); });
+$('#vtGrid').onclick = () => { me.settings.libView = 'grid'; saveMe(); animateNext = true; renderLibrary(); };
+$('#vtList').onclick = () => { me.settings.libView = 'list'; saveMe(); animateNext = true; renderLibrary(); };
+$('#qaScan').onclick = () => $('#camInput').click();
+$('#qaImport').onclick = () => $('#galInput').click();
+$('#qaFolder').onclick = () => newFolder();
+$('#qaBackup').onclick = () => { openProfile(); setTimeout(() => $('#backupBtn').click(), 450); };
+$('#navHome').onclick = () => { if (curView === 'profileView') history.back(); };
+$('#navProfile').onclick = () => { if (curView !== 'profileView') openProfile(); };
+addEventListener('resize', () => {
+  if (curView === 'libraryView') { slideInd($('#tabInd'), $('#tabs .tab[aria-selected="true"]'), true); slideInd($('#navInd'), $('#navHome'), true); }
+  else if (curView === 'profileView') slideInd($('#navInd'), $('#navProfile'), true);
+});
 $('#avatarBtn').onclick = () => openProfile();
 
 function docMenu(d) {
@@ -568,6 +670,7 @@ function docMenu(d) {
     { label: 'Open', icon: 'i-imgs', fn: () => openDoc(d) },
     { label: 'Export PDF', icon: 'i-down', fn: () => openDoc(d, openExport) },
     { label: 'Extract text', icon: 'i-text', fn: () => openDoc(d, openOcr) },
+    { label: 'Move to folder', icon: 'i-folder', fn: () => moveToFolder(d) },
     { label: 'Rename', icon: 'i-pen', fn: () => renameDoc(d) },
     { label: 'Duplicate', icon: 'i-copy', fn: () => duplicateDoc(d) },
     { label: 'Delete', icon: 'i-del', danger: true, fn: () => deleteDoc(d) }
@@ -596,8 +699,21 @@ async function deleteDoc(d) {
 
 /* ---------- document view ---------- */
 let currentDoc = null, pages = [], saving = Promise.resolve(), saveT;
-async function openDoc(d, then) {
+function zoomFrom(el) {
+  const img = el && el.querySelector('img');
+  if (!img || reducedMotion() || !img.animate) return;
+  const r = img.getBoundingClientRect(), g = h('img', { class: 'zoom-ghost', src: img.src, alt: '' });
+  Object.assign(g.style, { left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px' });
+  document.body.append(g);
+  const w = Math.min(innerWidth * .7, 420), hh = w * r.height / r.width;
+  g.animate([{ left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px', opacity: 1 },
+    { left: (innerWidth - w) / 2 + 'px', top: Math.max(70, (innerHeight - hh) / 2 - 40) + 'px', width: w + 'px', height: hh + 'px', opacity: .95, offset: .65 },
+    { left: (innerWidth - w * 1.08) / 2 + 'px', top: Math.max(60, (innerHeight - hh) / 2 - 50) + 'px', width: w * 1.08 + 'px', height: hh * 1.08 + 'px', opacity: 0 }],
+    { duration: 560, easing: 'cubic-bezier(.16,1,.3,1)' }).onfinish = () => g.remove();
+}
+async function openDoc(d, then, fromEl) {
   if (currentDoc && currentDoc !== d) await flushSave();
+  zoomFrom(fromEl);
   currentDoc = d; pages = [];
   if (curView !== 'docView') navPush();
   show('docView');
@@ -618,9 +734,13 @@ async function openDoc(d, then) {
   if (then) then();
 }
 function syncDocTools() { $('#defFilter').value = me.settings.filter; $('#autoCrop').checked = !!me.settings.autocrop; }
+$('#docFolder').onclick = () => currentDoc && moveToFolder(currentDoc);
 $('#defFilter').onchange = e => { me.settings.filter = e.target.value; saveMe(); };
 $('#autoCrop').onchange = e => { me.settings.autocrop = e.target.checked; saveMe(); };
 function updateDocHeader() {
+  const f = currentDoc && folderById(currentDoc.folderId);
+  $('#docFolderName').textContent = f ? f.name : 'No folder';
+  $('#docFolder').querySelector('svg').style.color = f ? f.color : '';
   $('#count').textContent = `${pages.length} PAGE${pages.length === 1 ? '' : 'S'}${currentDoc && currentDoc.text ? ' · TEXT' : ''}`;
   $('#openExport').disabled = !pages.length; $('#ocrBtn').disabled = !pages.length;
   $('#sampleBanner').hidden = !(pages.length && pages.every(p => p.sample));
@@ -652,6 +772,7 @@ $('#docTitle').onclick = () => currentDoc && renameDoc(currentDoc);
 $('#ocrBtn').onclick = () => openOcr();
 $('#docMore').onclick = () => currentDoc && showMenu(currentDoc.name, [
   { label: 'Rename', icon: 'i-pen', fn: () => renameDoc(currentDoc) },
+  { label: 'Move to folder', icon: 'i-folder', fn: () => moveToFolder(currentDoc) },
   { label: 'Extract text', icon: 'i-text', fn: openOcr },
   { label: 'Save pages as images', icon: 'i-imgs', fn: savePagesAsImages },
   { label: 'Delete document', icon: 'i-del', danger: true, fn: () => deleteDoc(currentDoc) }
@@ -679,9 +800,21 @@ function renderGrid() {
     if (p.sample) th.append(h('span', { class: 'badge', text: 'Sample' }));
     th.onclick = () => openEditor(p);
     const rb = h('button', { class: 'icon-btn sm', html: icon('i-rot'), 'aria-label': `Rotate page ${i + 1}` });
-    rb.onclick = () => { p.rot = (p.rot + 90) % 360; p.dirty = true; makeThumb(p); changed(); };
+    rb.onclick = () => {
+      const im = th.querySelector('img');
+      const done = () => { p.rot = (p.rot + 90) % 360; p.dirty = true; makeThumb(p); changed(); };
+      if (reducedMotion() || !im.animate) return done();
+      im.animate([{ transform: 'rotate(0)' }, { transform: 'rotate(90deg) scale(.8)' }], { duration: 280, easing: 'cubic-bezier(.16,1,.3,1)', fill: 'forwards' }).onfinish = done;
+    };
     const db = h('button', { class: 'icon-btn sm del', html: icon('i-del'), 'aria-label': `Delete page ${i + 1}` });
-    db.onclick = () => { const idx = pages.indexOf(p); pages.splice(idx, 1); changed(); toast('Page deleted', 4500, { label: 'Undo', fn: () => { pages.splice(Math.min(idx, pages.length), 0, p); p.dirty = true; changed(); } }); };
+    db.onclick = () => {
+      const card = db.closest('.card-p'); card.classList.add('leaving');
+      setTimeout(() => {
+        const idx = pages.indexOf(p); if (idx < 0) return;
+        pages.splice(idx, 1); changed();
+        toast('Page deleted', 4500, { label: 'Undo', fn: () => { pages.splice(Math.min(idx, pages.length), 0, p); p.dirty = true; p.fresh = true; changed(); } });
+      }, reducedMotion() ? 0 : 240);
+    };
     const cls = 'card-p' + (p.fresh ? ' pop' : stag ? ' stagger' : ''); p.fresh = false;
     grid.append(h('div', { class: cls, style: `--i:${Math.min(i, 12)}`, 'data-id': p.id }, th,
       h('div', { class: 'meta' }, h('span', { class: 'num', text: String(i + 1).padStart(2, '0') }), h('span', { class: 'ftag', text: SHORT[p.filter] }), rb, db)));
@@ -703,7 +836,7 @@ async function addFiles(files, docPrefix = 'Scan') {
   if (!files.length || !me || isLocked) return;
   if (!currentDoc || curView !== 'docView') {
     if (creatingDoc) return; creatingDoc = true;
-    try { const d = await createDoc(defaultDocName(docPrefix)); docs.push(d); await openDoc(d); } finally { creatingDoc = false; }
+    try { const d = await createDoc(defaultDocName(docPrefix)); if (folderById(activeTab)) { d.folderId = activeTab; await DB.put('docs', d); } docs.push(d); await openDoc(d); } finally { creatingDoc = false; }
   }
   let failed = 0;
   pendingScans = files.length; renderGrid();
@@ -718,6 +851,7 @@ async function addFiles(files, docPrefix = 'Scan') {
   toast(failed ? `${plural(failed, 'file')} couldn’t be opened. Try JPG or PNG (some HEIC photos aren’t supported by this browser).` : `Added ${plural(files.length - failed, 'page')}`, failed ? 5000 : 1800);
 }
 $('#camBtn').onclick = () => $('#camInput').click();
+$('#dbCam').onclick = () => $('#camInput').click();
 $('#galBtn').onclick = () => $('#galInput').click();
 for (const id of ['#camInput', '#galInput']) $(id).addEventListener('change', e => { const f = [...e.target.files]; e.target.value = ''; addFiles(f); });
 async function consumeShared() {
@@ -768,13 +902,16 @@ function drawQuad() {
   const poly = document.createElementNS(NS, 'polygon');
   poly.setAttribute('points', q.map(c => c.join(',')).join(' '));
   poly.setAttribute('fill', 'none'); poly.setAttribute('stroke', '#FFD43B'); poly.setAttribute('stroke-width', hr * .22);
+  poly.setAttribute('class', 'ants'); poly.style.setProperty('--dash', (hr * .7).toFixed(1));
   svg.append(mask, poly);
   q.forEach((c, i) => {
     const g = document.createElementNS(NS, 'circle');
     g.setAttribute('cx', c[0]); g.setAttribute('cy', c[1]); g.setAttribute('r', hr);
     g.setAttribute('fill', ed.drag === i ? '#FFD43B' : 'rgba(255,212,59,.25)'); g.setAttribute('stroke', '#FFD43B'); g.setAttribute('stroke-width', hr * .22);
+    if (ed.introHandles) g.setAttribute('class', 'handle');
     svg.append(g);
   });
+  ed.introHandles = false;
 }
 function toSrc(e) {
   const r = frame.getBoundingClientRect(), p = ed.page;
@@ -827,8 +964,9 @@ function buildChips() {
   }
 }
 function setStep(step) {
-  ed.step = step;
+  ed.step = step; $('#editor').dataset.step = step;
   const crop = step === 'crop', idx = pages.indexOf(ed.page) + 1;
+  if (crop) ed.introHandles = true;
   $('#edTitle').innerHTML = `Page <b>${idx}</b> of ${pages.length} · ${crop ? 'Crop' : 'Enhance'}`;
   frame.hidden = !crop; preview.hidden = crop; $('#footCrop').hidden = !crop; $('#footEnh').hidden = crop;
   $('#edNext').textContent = crop ? 'Next' : 'Done';
@@ -878,7 +1016,7 @@ function openExport() {
 $('#openExport').onclick = openExport;
 $('#sheetClose').onclick = () => closeSheet('#sheet');
 $('#sheet').addEventListener('click', e => { if (e.target.id === 'sheet') closeSheet('#sheet'); });
-$('#goSig').onclick = () => { closeSheet('#sheet', true); openProfile('sig'); };
+$('#goSig').onclick = () => { closeSheet('#sheet', true); startSig(); };
 function setStatus(msg, err, ok) {
   const s = $('#status'); s.textContent = msg; s.className = 'status' + (err ? ' err' : ok ? ' ok' : '');
   if (ok) s.prepend(h('span', { class: 'done-check', html: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="m7 12.5 3.2 3.2L17 9"/></svg>' }));
@@ -989,6 +1127,7 @@ $('#ocrStart').onclick = async () => {
     const out = [];
     for (i = 0; i < n; i++) {
       const p = list[i];
+      $('#ocrPeekImg').src = p.thumb;
       const c = I.render(p, p.src, 2000, { filter: p.filter === 'original' ? 'gray' : p.filter });
       const { data } = await worker.recognize(c);
       out.push(n > 1 ? `--- Page ${i + 1} ---\n${data.text.trim()}` : data.text.trim());
@@ -1016,19 +1155,18 @@ async function openProfile(focus) {
   setAvatar($('#profAvatar'), me);
   $('#profName').textContent = me.name;
   $('#profSince').textContent = `${me.email ? me.email + ' · ' : ''}Member since ${new Date(me.createdAt).toLocaleDateString(undefined, { month: 'long', year: 'numeric' })}`;
-  $('#pfName').value = me.name; $('#pfEmail').value = me.email || ''; $('#detailsMsg').hidden = true;
   const s = me.settings;
   $('#setFilter').value = s.filter; $('#setAutocrop').checked = !!s.autocrop; $('#setSize').value = s.size; $('#setQuality').value = s.quality;
   $('#setPageNums').checked = !!s.pageNumbers; $('#setAutolock').value = String(s.autolock || 0);
   const th = document.querySelector(`input[name="theme"][value="${s.theme}"]`); if (th) th.checked = true;
   $('#bioRow').hidden = !(await bioAvailable); $('#setBio').checked = !!me.credId;
   $('#backupMsg').textContent = '';
-  refreshSig(); $('#sigDraw').hidden = true; $('#sigView').hidden = false;
+  refreshSig(); $('#setReduce').checked = !!s.reduceMotion; renderBadges();
   const all = await DB.byIndex('docs', 'userId', me.id);
   countUp($('#stDocs'), all.length); countUp($('#stPages'), all.reduce((a, d) => a + d.pageIds.length, 0));
   syncSecurity();
   try { const est = await navigator.storage.estimate(); $('#stSpace').textContent = fmtBytes(est.usage || 0); } catch (e) { $('#stSpace').textContent = '–'; }
-  if (focus === 'sig') { startSig(); $('#sigPad').scrollIntoView({ block: 'center' }); }
+  if (focus === 'sig') startSig();
 }
 function countUp(el, n) {
   if (reducedMotion() || n < 2) { el.textContent = n; return; }
@@ -1070,12 +1208,21 @@ $('#avatarInput').onchange = async e => {
     setAvatar($('#profAvatar'), me); toast('Profile photo updated');
   } catch (err) { toast('That image couldn’t be opened. Try a JPG or PNG.'); }
 };
-$('#detailsForm').onsubmit = async e => {
-  e.preventDefault();
-  const n = $('#pfName').value.trim(); if (!n) return;
-  me.name = n; me.email = $('#pfEmail').value.trim(); await saveMe();
-  $('#profName').textContent = me.name; setAvatar($('#profAvatar'), me); $('#detailsMsg').hidden = false;
+function renderBadges() {
+  const b = $('#profBadges'); b.textContent = '';
+  if (me.google) b.append(h('span', { class: 'bdg' }, h('span', { class: 'g-logo' }), 'Google'));
+  if (me.pw) b.append(h('span', { class: 'bdg', html: icon('i-key') }, 'Password'));
+  if (me.credId) b.append(h('span', { class: 'bdg', html: icon('i-finger') }, 'Fingerprint'));
+  if (me.signature) b.append(h('span', { class: 'bdg', html: icon('i-pen') }, 'Signature'));
+}
+$('#editProfile').onclick = async () => {
+  const r = await ask({ title: 'Edit profile', ok: 'Save', fields: [{ label: 'Name', value: me.name, max: 60, autocomplete: 'name' }, { label: 'Email (optional)', value: me.email || '', type: 'email', max: 120, autocomplete: 'email' }],
+    validate: v => v[0].trim() ? '' : 'Enter your name.' });
+  if (!r) return;
+  me.name = r[0].trim(); me.email = r[1].trim(); await saveMe();
+  $('#profName').textContent = me.name; setAvatar($('#profAvatar'), me); openProfile(); toast('Profile updated');
 };
+$('#setReduce').onchange = e => { me.settings.reduceMotion = e.target.checked; applyMotion(e.target.checked); saveMe(); };
 const bindSetting = (id, key, conv = v => v, prop = 'value') => $(id).addEventListener('change', e => { me.settings[key] = conv(e.target[prop]); saveMe(); });
 bindSetting('#setFilter', 'filter'); bindSetting('#setSize', 'size'); bindSetting('#setQuality', 'quality');
 bindSetting('#setAutocrop', 'autocrop', Boolean, 'checked'); bindSetting('#setPageNums', 'pageNumbers', Boolean, 'checked');
@@ -1083,7 +1230,7 @@ bindSetting('#setAutolock', 'autolock', Number);
 $$('input[name="theme"]').forEach(i => i.addEventListener('change', () => { me.settings.theme = i.value; applyTheme(i.value); saveMe(); }));
 $('#setBio').onchange = async e => {
   if (e.target.checked) {
-    try { me.credId = await bioRegister(me); await saveMe(); toast('Fingerprint / face unlock is on'); }
+    try { me.credId = await bioRegister(me); await saveMe(); renderBadges(); syncSecurity(); toast('Fingerprint / face unlock is on'); }
     catch (err) { e.target.checked = false; toast('Couldn’t turn it on. Make sure your device has a screen lock set up.', 4000); }
   } else { me.credId = null; await saveMe(); toast('Fingerprint / face unlock is off'); }
 };
@@ -1128,11 +1275,14 @@ const pad = $('#sigPad'), px = pad.getContext('2d');
 let drawing = false, last = null, inked = false;
 function refreshSig() {
   const pv = $('#sigPreview'); pv.textContent = '';
-  if (me.signature) pv.append(h('img', { src: me.signature, alt: 'Your signature' })); else pv.textContent = 'No signature yet';
+  if (me.signature) pv.append(h('img', { src: me.signature, alt: 'Your signature' }));
   $('#sigRemove').hidden = !me.signature;
-  $('#sigRedo').lastChild.textContent = me.signature ? 'Draw new signature' : 'Draw signature';
 }
-function startSig() { px.clearRect(0, 0, pad.width, pad.height); inked = false; $('#sigView').hidden = true; $('#sigDraw').hidden = false; }
+function startSig() {
+  px.clearRect(0, 0, pad.width, pad.height); inked = false;
+  if (me.signature) { const im = new Image(); im.onload = () => px.drawImage(im, (pad.width - im.width) / 2, (pad.height - im.height) / 2); im.src = me.signature; }
+  $('#sigRemove').hidden = !me.signature; openSheet('#sigSheet');
+}
 const padPt = e => { const r = pad.getBoundingClientRect(); return [(e.clientX - r.left) * pad.width / r.width, (e.clientY - r.top) * pad.height / r.height]; };
 pad.addEventListener('pointerdown', e => { drawing = true; last = padPt(e); pad.setPointerCapture(e.pointerId); px.fillStyle = '#13227A'; px.beginPath(); px.arc(last[0], last[1], 2.4, 0, Math.PI * 2); px.fill(); inked = true; e.preventDefault(); });
 pad.addEventListener('pointermove', e => {
@@ -1141,19 +1291,21 @@ pad.addEventListener('pointermove', e => {
   px.beginPath(); px.moveTo(last[0], last[1]); px.lineTo(p[0], p[1]); px.stroke(); last = p;
 });
 ['pointerup', 'pointercancel'].forEach(ev => pad.addEventListener(ev, () => drawing = false));
-$('#sigRedo').onclick = startSig;
+$('#sigOpen').onclick = startSig;
+$('#sigSheet').addEventListener('click', e => { if (e.target.id === 'sigSheet') closeSheet('#sigSheet'); });
 $('#sigClear').onclick = () => { px.clearRect(0, 0, pad.width, pad.height); inked = false; };
-$('#sigCancel').onclick = () => { $('#sigDraw').hidden = true; $('#sigView').hidden = false; };
-$('#sigRemove').onclick = async () => { me.signature = null; await saveMe(); refreshSig(); toast('Signature removed'); };
+$('#sigCancel').onclick = () => closeSheet('#sigSheet');
+$('#sigRemove').onclick = async () => { me.signature = null; await saveMe(); refreshSig(); renderBadges(); closeSheet('#sigSheet'); toast('Signature removed'); };
 $('#sigSave').onclick = async () => {
-  if (!inked) return toast('Draw your signature in the box first.');
+  if (!inked) return me.signature ? closeSheet('#sigSheet') : toast('Draw your signature in the box first.');
   const d = px.getImageData(0, 0, pad.width, pad.height).data;
   let x0 = pad.width, y0 = pad.height, x1 = 0, y1 = 0;
   for (let y = 0; y < pad.height; y++) for (let x = 0; x < pad.width; x++) if (d[(y * pad.width + x) * 4 + 3] > 10) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
   const padd = 10; x0 = Math.max(0, x0 - padd); y0 = Math.max(0, y0 - padd); x1 = Math.min(pad.width - 1, x1 + padd); y1 = Math.min(pad.height - 1, y1 + padd);
   const c = I.mk(x1 - x0 + 1, y1 - y0 + 1); c.getContext('2d').drawImage(pad, x0, y0, c.width, c.height, 0, 0, c.width, c.height);
   me.signature = c.toDataURL('image/png'); me.sigW = c.width; me.sigH = c.height; await saveMe();
-  $('#sigDraw').hidden = true; $('#sigView').hidden = false; refreshSig(); toast('Signature saved');
+  closeSheet('#sigSheet'); refreshSig(); renderBadges(); toast('Signature saved');
+  if (curView === 'docView' && pages.length) setTimeout(openExport, 300);
 };
 
 /* backup & restore */
@@ -1199,7 +1351,7 @@ $('#restoreInput').onchange = async e => {
 /* ---------- navigation (system back button) ---------- */
 addEventListener('popstate', () => {
   if (!me || isLocked) { navPush(); return; }
-  const overlayOpen = !$('#editor').hidden || !$('#sheet').hidden || !$('#ocrSheet').hidden || !$('#menu').hidden || !$('#modal').hidden;
+  const overlayOpen = !$('#editor').hidden || !$('#sheet').hidden || !$('#ocrSheet').hidden || !$('#sigSheet').hidden || !$('#menu').hidden || !$('#modal').hidden;
   if (overlayOpen) { closeOverlays(); navPush(); return; }
   if (curView === 'docView') leaveDoc();
   else if (curView === 'profileView') { if (currentDoc) { show('docView'); renderGrid(); } else showLibrary(); }
@@ -1208,7 +1360,7 @@ addEventListener('keydown', e => {
   if (e.key !== 'Escape') return;
   if (!$('#modal').hidden && modalCancel) modalCancel();
   else if (!$('#editor').hidden) closeEditor();
-  else for (const id of ['#menu', '#sheet', '#ocrSheet', '#iosHint']) if (!$(id).hidden) { closeSheet(id); break; }
+  else for (const id of ['#menu', '#sheet', '#ocrSheet', '#sigSheet', '#iosHint']) if (!$(id).hidden) { closeSheet(id); break; }
 });
 
 /* ---------- install ---------- */
@@ -1238,7 +1390,9 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.ser
   const sid = readSession(), u = sid && users.find(x => x.id === sid);
   if (u) {
     me = u; me.settings = { ...DEFAULTS, ...(me.settings || {}) };
-    applyTheme(me.settings.theme);
+    if (!me.settings.themeV2) { me.settings.theme = 'dark'; me.settings.themeV2 = true; }
+    if (!Array.isArray(me.folders)) me.folders = [];
+    applyTheme(me.settings.theme); applyMotion(me.settings.reduceMotion);
     if (+me.settings.autolock > 0) { isLocked = true; appReady = false; viewBeforeLock = 'libraryView'; renderAuth('locked', { user: me }); return; }
     await signedIn(u, true);
   } else renderAuth('auto');

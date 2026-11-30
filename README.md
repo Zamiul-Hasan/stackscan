@@ -5,7 +5,7 @@ Scan documents with your camera and turn multiple images into one clean PDF. It'
 ## Features
 - **Accounts:** Continue with Google, or create an account with a password, recovery code for forgotten passwords, optional fingerprint / face unlock, auto-lock, several accounts per device
 - **Profile:** photo, name & email, stats, saved signature, default scan/PDF settings, light/dark theme, backup & restore, change password, delete account
-- **Library:** many saved documents, search by name *and* by scanned text, starred, sort, rename, duplicate, delete
+- **Library:** folders with colors, grid or list view, many saved documents, search by name *and* by scanned text, starred, sort, rename, duplicate, delete
 - **Extract text (OCR):** English, Bengali, Hindi, Arabic, Urdu and more; copy or save as .txt
 - **PDF extras:** signature on last/every page, watermark, page numbers, password protection
 - Scan with the camera or pick many photos at once (also drag & drop or paste on desktop)
@@ -36,3 +36,17 @@ Any static host works; it needs HTTPS.
 5. Copy the **Client ID** (ends in `.apps.googleusercontent.com`) into `js/config.js`.
 
 Google accounts are still device accounts: Google confirms who you are, and your documents stay on the device.
+
+## Project structure
+```
+index.html            App screens (sign in, library, document, profile) and dialogs
+css/app.css           Look & layout — night mode first, light theme second
+css/motion.css        All animations (turned off by “Reduce animations”)
+js/config.js          Settings such as the Google Client ID
+js/imaging.js         Crop, perspective fix, scan filters, edge detection
+js/app.js             Accounts, library & folders, editor, PDF export, text extraction, profile
+sw.js                 Offline support and receiving shared photos
+manifest.webmanifest  Install info (name, icons, colors)
+vendor/               jsPDF and SortableJS
+icons/                App icons
+```
