@@ -1,7 +1,7 @@
 {
   "name": "Stackscan PDF",
   "short_name": "Stackscan",
-  "description": "Scan documents with your camera and turn multiple images into one clean PDF.",
+  "description": "Scan documents to clean PDFs. Private, offline, with text extraction, signature and folders.",
   "id": "./",
   "start_url": "./",
   "scope": "./",
@@ -48,5 +48,34 @@
         }
       ]
     }
+  },
+  "screenshots": [
+    {
+      "src": "store/phone-1.png",
+      "sizes": "1080x1920",
+      "type": "image/png",
+      "form_factor": "narrow"
+    },
+    {
+      "src": "store/phone-2.png",
+      "sizes": "1080x1920",
+      "type": "image/png",
+      "form_factor": "narrow"
+    },
+    {
+      "src": "store/phone-3.png",
+      "sizes": "1080x1920",
+      "type": "image/png",
+      "form_factor": "narrow"
+    },
+    {
+      "src": "store/phone-4.png",
+      "sizes": "1080x1920",
+      "type": "image/png",
+      "form_factor": "narrow"
+    }
+  ],
+  "launch_handler": {
+    "client_mode": "focus-existing"
   }
 }

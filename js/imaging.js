@@ -140,7 +140,18 @@ function render(page, src, maxDim, o = {}) {
   const quad = o.quad || page.quad, rot = o.rot ?? page.rot, filter = o.filter || page.filter;
   const s = src.width / page.src.width;
   const q = quad.map(([x, y]) => [x * s, y * s]);
-  return applyFilter(rotate(warp(src, q, maxDim), rot), filter);
+  return adjust(applyFilter(rotate(warp(src, q, maxDim), rot), filter), o.adj || page.adj);
+}
+// Brightness / contrast, each -100..100. Applied after the scan filter.
+function adjust(canvas, adj) {
+  if (!adj || (!adj.b && !adj.c)) return canvas;
+  const b = (adj.b || 0) * 1.28, c = (adj.c || 0) / 100, k = c >= 0 ? 1 + c * 1.5 : 1 + c * .8;
+  const lut = new Uint8ClampedArray(256);
+  for (let i = 0; i < 256; i++) lut[i] = (i - 128) * k + 128 + b;
+  const ctx = canvas.getContext('2d'), img = ctx.getImageData(0, 0, canvas.width, canvas.height), d = img.data;
+  for (let i = 0; i < d.length; i += 4) { d[i] = lut[d[i]]; d[i + 1] = lut[d[i + 1]]; d[i + 2] = lut[d[i + 2]]; }
+  ctx.putImageData(img, 0, 0);
+  return canvas;
 }
 
 /* ---------- edge detection: brightest large region, corners from extremes ---------- */
@@ -260,5 +271,5 @@ function sampleShots() {
     deskShot(paperNotes(), [[150, 230], [1035, 140], [1085, 1335], [205, 1420]], 13)
   ];
 }
-window.Img = { mk, warp, rotate, applyFilter, render, detect, downscale, fullQuad, isFull, dist, sampleShots, FILTERS };
+window.Img = { mk, warp, rotate, applyFilter, adjust, render, detect, downscale, fullQuad, isFull, dist, sampleShots, FILTERS };
 })();

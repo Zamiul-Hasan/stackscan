@@ -37,6 +37,9 @@ Any static host works; it needs HTTPS.
 
 Google accounts are still device accounts: Google confirms who you are, and your documents stay on the device.
 
+## Google Play
+See [docs/PLAY_STORE.md](docs/PLAY_STORE.md) for the Play Console checklist, store listing text and Digital Asset Links. Store graphics are in `store/`.
+
 ## Project structure
 ```
 index.html            App screens (sign in, library, document, profile) and dialogs
@@ -45,6 +48,10 @@ css/motion.css        All animations (turned off by “Reduce animations”)
 js/config.js          Settings such as the Google Client ID
 js/imaging.js         Crop, perspective fix, scan filters, edge detection
 js/app.js             Accounts, library & folders, editor, PDF export, text extraction, profile
+privacy.html          Privacy policy (linked from the app and Play listing)
+store/                Play Store screenshots, feature graphic, icon
+android/              Bubblewrap TWA config for the Play Store app
+docs/                 Publishing guide
 sw.js                 Offline support and receiving shared photos
 manifest.webmanifest  Install info (name, icons, colors)
 vendor/               jsPDF and SortableJS

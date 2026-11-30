@@ -1,0 +1,62 @@
+{
+  "packageId": "io.github.zamiulhasan.stackscan",
+  "host": "zamiul-hasan.github.io",
+  "name": "Stackscan PDF Scanner",
+  "launcherName": "Stackscan",
+  "display": "standalone",
+  "themeColor": "#0A0D18",
+  "themeColorDark": "#0A0D18",
+  "navigationColor": "#0A0D18",
+  "navigationColorDark": "#0A0D18",
+  "navigationDividerColor": "#000000",
+  "navigationDividerColorDark": "#000000",
+  "backgroundColor": "#0A0D18",
+  "enableNotifications": false,
+  "startUrl": "/stackscan/",
+  "iconUrl": "https://zamiul-hasan.github.io/stackscan/icons/icon-512.png",
+  "maskableIconUrl": "https://zamiul-hasan.github.io/stackscan/icons/maskable-512.png",
+  "splashScreenFadeOutDuration": 300,
+  "signingKey": {
+    "path": "./stackscan-upload.keystore",
+    "alias": "upload"
+  },
+  "appVersionName": "1.0.0",
+  "appVersionCode": 1,
+  "shortcuts": [],
+  "generatorApp": "unknown",
+  "webManifestUrl": "https://zamiul-hasan.github.io/stackscan/manifest.webmanifest",
+  "fallbackType": "customtabs",
+  "features": {},
+  "alphaDependencies": {
+    "enabled": false
+  },
+  "enableSiteSettingsShortcut": true,
+  "isChromeOSOnly": false,
+  "isMetaQuest": false,
+  "fullScopeUrl": "https://zamiul-hasan.github.io/stackscan/",
+  "minSdkVersion": 24,
+  "shareTarget": {
+    "action": "https://zamiul-hasan.github.io/stackscan/share-target",
+    "method": "POST",
+    "enctype": "multipart/form-data",
+    "params": {
+      "files": [
+        {
+          "name": "images",
+          "accept": [
+            "image/*"
+          ]
+        }
+      ]
+    }
+  },
+  "orientation": "portrait",
+  "fingerprints": [],
+  "additionalTrustedOrigins": [],
+  "retainedBundles": [],
+  "protocolHandlers": [],
+  "fileHandlers": [],
+  "launchHandlerClientMode": "",
+  "displayOverride": [],
+  "appVersion": "1.0.0"
+}

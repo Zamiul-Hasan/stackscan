@@ -68,6 +68,16 @@
   <symbol id="i-key" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="15" r="4"/><path d="m11 12 9-9m-4 4 3 3m-5-1 2 2"/></symbol>
   <symbol id="i-life" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/><path d="m5.6 5.6 3.6 3.6M14.8 14.8l3.6 3.6M18.4 5.6l-3.6 3.6M9.2 14.8l-3.6 3.6"/></symbol>
   <symbol id="i-logout" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 17l5-5-5-5M15 12H3"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12.5 4.5 4.5L19 7.5"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+  <symbol id="i-merge" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 3v5a5 5 0 0 0 5 5 5 5 0 0 1 5 5v3M17 3v5a5 5 0 0 1-3 4.6"/><path d="m14 18 3 3 3-3"/></symbol>
+  <symbol id="i-restore" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></symbol>
+  <symbol id="i-select" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="5"/><path d="m8 12 3 3 5-6"/></symbol>
+  <symbol id="i-help" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6v.6M12 17.2v.1"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 3 4.5 6v5.5c0 4.6 3.2 8.4 7.5 9.5 4.3-1.1 7.5-4.9 7.5-9.5V6z"/><path d="m9 12 2 2 4-4" stroke-linecap="round"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.1"/></symbol>
+  <symbol id="i-bug" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="7" width="10" height="13" rx="5"/><path d="M12 7V4M9 5l1 2M15 5l-1 2M3 12h4M17 12h4M4 18l3-2M20 18l-3-2M4 7l3 2M20 7l-3 2"/></symbol>
+  <symbol id="i-sliders" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></symbol>
   <symbol id="i-db" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></symbol>
 </svg>
 
@@ -115,7 +125,7 @@
       <div class="quick">
         <button class="qa qa-scan" id="qaScan"><span class="qa-ic"><svg><use href="#i-cam"/></svg><span class="beam"></span></span><b>Scan</b><small>Use the camera</small></button>
         <button class="qa" id="qaImport"><span class="qa-ic"><svg><use href="#i-imgs"/></svg></span><b>Import</b><small>From your gallery</small></button>
-        <button class="qa" id="qaFolder"><span class="qa-ic"><svg><use href="#i-folder"/></svg></span><b>New folder</b><small>Keep things tidy</small></button>
+        <button class="qa" id="qaFolder"><span class="qa-ic"><svg><use href="#i-folder"/></svg></span><b>Folder</b><small>Keep things tidy</small></button>
         <button class="qa" id="qaBackup"><span class="qa-ic"><svg><use href="#i-cloud"/></svg></span><b>Backup</b><small>Save a copy</small></button>
       </div>
     </section>
@@ -123,9 +133,12 @@
     <section class="lib-head" aria-labelledby="docsTitle">
       <div class="sec-row">
         <h3 class="sec-title" id="docsTitle">Documents <span class="count-pill" id="docCount">0</span></h3>
+        <div class="sec-actions">
+        <button class="btn sm ghost" id="selectBtn"><svg><use href="#i-select"/></svg><span id="selectLbl">Select</span></button>
         <div class="view-toggle" role="group" aria-label="Layout">
           <button class="vt" id="vtGrid" aria-pressed="true" aria-label="Grid view"><svg><use href="#i-grid"/></svg></button>
           <button class="vt" id="vtList" aria-pressed="false" aria-label="List view"><svg><use href="#i-list"/></svg></button>
+        </div>
         </div>
       </div>
       <div class="lib-tools">
@@ -271,13 +284,23 @@
     </section>
 
     <section class="group">
+      <h4>Help &amp; about</h4>
+      <div class="list">
+        <button class="li li-btn" id="tourBtn"><span class="li-ic"><svg><use href="#i-help"/></svg></span><span class="li-lbl"><b>How to use Stackscan</b><small>A quick tour of the main features</small></span><svg class="chev"><use href="#i-chev"/></svg></button>
+        <a class="li li-btn" href="privacy.html" target="_blank" rel="noopener"><span class="li-ic"><svg><use href="#i-shield"/></svg></span><span class="li-lbl"><b>Privacy policy</b><small>Your scans never leave your device</small></span><svg class="chev"><use href="#i-chev"/></svg></a>
+        <a class="li li-btn" href="https://github.com/Zamiul-Hasan/stackscan/issues" target="_blank" rel="noopener"><span class="li-ic"><svg><use href="#i-bug"/></svg></span><span class="li-lbl"><b>Report a problem</b><small>Opens the project page</small></span><svg class="chev"><use href="#i-chev"/></svg></a>
+        <div class="li"><span class="li-ic"><svg><use href="#i-info"/></svg></span><span class="li-lbl"><b>Version</b><small id="appVersion"></small></span></div>
+      </div>
+    </section>
+
+    <section class="group">
       <h4>Account actions</h4>
       <div class="list">
         <button class="li li-btn" id="signOut"><span class="li-ic"><svg><use href="#i-logout"/></svg></span><span class="li-lbl"><b>Sign out</b></span><svg class="chev"><use href="#i-chev"/></svg></button>
         <button class="li li-btn danger" id="delAccount"><span class="li-ic"><svg><use href="#i-del"/></svg></span><span class="li-lbl"><b>Delete account</b><small>Removes the account and its documents</small></span><svg class="chev"><use href="#i-chev"/></svg></button>
       </div>
     </section>
-    <p class="foot-note">Stackscan 3.0 · Works offline · Photos never leave your device<br>Text extraction downloads a language file the first time you use it.</p>
+    <p class="foot-note">Stackscan · Works offline · Photos never leave your device<br>Text extraction downloads a language file the first time you use it.</p>
   </main>
 </section>
 
@@ -290,6 +313,18 @@
     <button class="nav-btn" id="navProfile"><svg><use href="#i-user"/></svg><span>Profile</span></button>
   </div>
 </nav>
+<div class="selbar" id="selBar" hidden>
+  <div class="selbar-in">
+    <button class="icon-btn" id="selCancel" aria-label="Cancel selection"><svg><use href="#i-x"/></svg></button>
+    <b id="selCount">0 selected</b>
+    <div class="sel-acts" id="selActs">
+      <button class="db-btn" id="selMove"><svg><use href="#i-folder"/></svg><span>Move</span></button>
+      <button class="db-btn" id="selMerge"><svg><use href="#i-merge"/></svg><span>Merge</span></button>
+      <button class="db-btn" id="selRestore" hidden><svg><use href="#i-restore"/></svg><span>Restore</span></button>
+      <button class="db-btn danger" id="selDelete"><svg><use href="#i-del"/></svg><span>Delete</span></button>
+    </div>
+  </div>
+</div>
 <div class="docbar" id="docBar" hidden>
   <div class="docbar-in">
     <button class="db-btn" id="dbCam"><svg><use href="#i-cam"/></svg><span>Scan</span></button>
@@ -329,10 +364,15 @@
   </div>
   <div class="ed-foot" id="footEnh" hidden>
     <div class="chips" id="chips"></div>
+    <div class="adjust">
+      <label class="adj-row" for="adjB"><span>Brightness</span><input type="range" id="adjB" min="-100" max="100" value="0"><output id="adjBv">0</output></label>
+      <label class="adj-row" for="adjC"><span>Contrast</span><input type="range" id="adjC" min="-100" max="100" value="0"><output id="adjCv">0</output></label>
+    </div>
     <div class="row">
       <button class="ed-btn" id="edBack"><svg><use href="#i-back"/></svg>Crop</button>
       <button class="ed-btn" id="edRotL" aria-label="Rotate left"><svg><use href="#i-rotl"/></svg></button>
       <button class="ed-btn" id="edRotR" aria-label="Rotate right"><svg><use href="#i-rot"/></svg></button>
+      <button class="ed-btn" id="edReset">Reset</button>
       <button class="ed-btn" id="edAll">Use on all pages</button>
     </div>
   </div>
@@ -355,6 +395,14 @@
         <input type="radio" name="size" id="sz-letter" value="letter"><label for="sz-letter">Letter<small>8.5×11</small></label>
         <input type="radio" name="size" id="sz-legal" value="legal"><label for="sz-legal">Legal<small>8.5×14</small></label>
         <input type="radio" name="size" id="sz-fit" value="fit"><label for="sz-fit">Fit<small>image</small></label>
+      </div>
+    </div>
+    <div class="field">
+      <span>Pages per sheet</span>
+      <div class="seg">
+        <input type="radio" name="perSheet" id="ps-1" value="1"><label for="ps-1">1<small>standard</small></label>
+        <input type="radio" name="perSheet" id="ps-2" value="2"><label for="ps-2">2<small>ID card</small></label>
+        <input type="radio" name="perSheet" id="ps-4" value="4"><label for="ps-4">4<small>save paper</small></label>
       </div>
     </div>
     <div class="field">
@@ -446,7 +494,7 @@
         <option value="tur">Turkish</option>
       </select>
     </div>
-    <button class="btn primary block" id="ocrStart"><svg><use href="#i-text"/></svg>Extract text from all pages</button>
+    <button class="btn primary block" id="ocrStart"><svg><use href="#i-text"/></svg><span id="ocrStartLbl">Extract text from all pages</span></button>
     <div id="ocrProg" hidden>
       <div class="ocr-peek"><img id="ocrPeekImg" alt=""><span class="beam"></span></div>
       <div class="progress"><i id="ocrBar"></i></div><p class="help" id="ocrStatus"></p>
@@ -499,6 +547,28 @@
     <div class="menu-list" id="menuList"></div>
   </div>
 </div>
+
+<section class="onboard" id="onboard" hidden aria-label="Welcome tour">
+  <div class="ob-in">
+    <button class="link ob-skip" id="obSkip">Skip</button>
+    <div class="ob-track" id="obTrack">
+      <div class="ob-slide">
+        <div class="ob-art"><div class="doc-art"><i></i><i></i><i></i><i></i><i></i><i></i><span class="beam"></span></div></div>
+        <h2>Scan anything</h2><p>Point your camera at a document. Stackscan finds the edges, straightens the page and cleans up shadows.</p>
+      </div>
+      <div class="ob-slide">
+        <div class="ob-art ob-folders"><span style="--c:#7D8DFF"></span><span style="--c:#FFD43B"></span><span style="--c:#4ADE9B"></span></div>
+        <h2>Stay organized</h2><p>Keep documents in colored folders, star the important ones and search the text inside your scans.</p>
+      </div>
+      <div class="ob-slide">
+        <div class="ob-art ob-pdf"><span class="pdf-doc"><b>PDF</b></span><span class="sig">✍︎</span></div>
+        <h2>Share a perfect PDF</h2><p>Add your signature, a watermark or a password, then save or share the PDF in one tap.</p>
+      </div>
+    </div>
+    <div class="ob-dots" id="obDots"><i></i><i></i><i></i></div>
+    <button class="btn primary block" id="obNext">Next</button>
+  </div>
+</section>
 
 <div class="toast" id="toast" hidden role="status"></div>
 <div class="install-hint" id="iosHint" hidden>

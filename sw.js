@@ -1,6 +1,6 @@
 // Stackscan service worker: offline app shell + receiving images shared from other apps.
-const VERSION = 'stackscan-v4';
-const SHELL = ['./', 'index.html', 'css/app.css', 'css/motion.css', 'manifest.webmanifest', 'vendor/jspdf.umd.min.js', 'vendor/Sortable.min.js', 'js/config.js', 'js/imaging.js', 'js/app.js',
+const VERSION = 'stackscan-v5';
+const SHELL = ['./', 'index.html', 'css/app.css', 'css/motion.css', 'privacy.html', 'manifest.webmanifest', 'vendor/jspdf.umd.min.js', 'vendor/Sortable.min.js', 'js/config.js', 'js/imaging.js', 'js/app.js',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-512.png', 'icons/apple-touch-icon.png', 'icons/icon-32.png'];
 
 self.addEventListener('install', e => {

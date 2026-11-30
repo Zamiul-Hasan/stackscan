@@ -8,7 +8,8 @@ const I = window.Img;
 const FNAME = Object.fromEntries(I.FILTERS);
 const SHORT = { original: 'Original', magic: 'Magic', gray: 'Gray', bw: 'B&W' };
 const MAX_SRC = 2400, SMALL = 1000;
-const DEFAULTS = { filter: 'magic', autocrop: true, size: 'a4', orient: 'auto', margin: '0', quality: 'high', theme: 'dark', themeV2: true, reduceMotion: false, libView: 'grid',
+const APP_VERSION = '1.0.0';
+const DEFAULTS = { perSheet: '1', onboarded: false, filter: 'magic', autocrop: true, size: 'a4', orient: 'auto', margin: '0', quality: 'high', theme: 'dark', themeV2: true, reduceMotion: false, libView: 'grid',
   autolock: 0, pageNumbers: false, sigWhere: 'none', sigPos: 'br', ocrLang: 'eng' };
 const newId = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2));
 
@@ -61,11 +62,24 @@ async function copyText(text, fallbackEl) {
   catch (e) { if (fallbackEl) { fallbackEl.focus(); fallbackEl.select(); } return false; }
 }
 
+/* ---------- feel: haptics & touch ripple ---------- */
+const haptic = (ms = 8) => { try { if (navigator.vibrate && !document.documentElement.classList.contains('reduce-motion')) navigator.vibrate(ms); } catch (e) {} };
+addEventListener('pointerdown', e => {
+  const el = e.target.closest('.btn,.qa,.li-btn,.db-btn,.tab,.acct,.chip-btn,.menu-list button,.add-tile');
+  if (!el || el.disabled || reducedMotion()) return;
+  const r = el.getBoundingClientRect(), size = Math.max(r.width, r.height) * 2.2;
+  const sp = document.createElement('span'); sp.className = 'rpl';
+  Object.assign(sp.style, { width: size + 'px', height: size + 'px', left: (e.clientX - r.left - size / 2) + 'px', top: (e.clientY - r.top - size / 2) + 'px' });
+  el.append(sp); setTimeout(() => sp.remove(), 600);
+}, { passive: true });
+
 /* ---------- toast, dialogs, menus ---------- */
 let toastT;
 function toast(msg, ms = 2400, action) {
   const t = $('#toast'); t.textContent = msg; t.hidden = false;
-  if (action) { const b = h('button', { text: action.label, style: 'margin-left:12px;border:0;background:none;color:var(--hi);font-weight:600;padding:0' }); b.onclick = () => { action.fn(); t.hidden = true; }; t.append(b); }
+  t.classList.toggle('top', $$('.sheet').some(x => !x.hidden && !x.classList.contains('closing')) || !$('#editor').hidden);
+  t.style.animation = 'none'; void t.offsetWidth; t.style.animation = '';
+  if (action) { const b = h('button', { text: action.label, type: 'button' }); b.onclick = () => { action.fn(); t.hidden = true; }; t.append(b); }
   clearTimeout(toastT); if (ms) toastT = setTimeout(() => t.hidden = true, ms);
 }
 function ask({ title, message = '', fields = [], ok = 'OK', cancel = 'Cancel', danger = false, validate, extra }) {
@@ -122,6 +136,24 @@ function showMenu(title, items) {
   openSheet('#menu');
 }
 $('#menu').addEventListener('click', e => { if (e.target.id === 'menu') closeSheet('#menu'); });
+// Drag a bottom sheet down to dismiss it (phones).
+document.querySelectorAll('.sheet:not(.modal) .panel').forEach(panel => {
+  let y0 = null, dy = 0;
+  panel.addEventListener('pointerdown', e => {
+    if (innerWidth >= 700 || panel.scrollTop > 2) return;
+    if (e.clientY - panel.getBoundingClientRect().top > 64 || e.target.closest('input,select,textarea,button,canvas,a,label')) return;
+    y0 = e.clientY; dy = 0; panel.setPointerCapture(e.pointerId); panel.classList.add('dragging');
+  });
+  panel.addEventListener('pointermove', e => { if (y0 == null) return; dy = Math.max(0, e.clientY - y0); panel.style.transform = `translateY(${dy}px)`; });
+  const end = () => {
+    if (y0 == null) return; y0 = null; panel.classList.remove('dragging');
+    if (dy > 110) { closeSheet('#' + panel.closest('.sheet').id); haptic(); setTimeout(() => panel.style.transform = '', 300); }
+    else { panel.classList.add('snap'); panel.style.transform = ''; setTimeout(() => panel.classList.remove('snap'), 360); }
+  };
+  panel.addEventListener('pointerup', end); panel.addEventListener('pointercancel', end);
+});
+addEventListener('offline', () => toast('You’re offline. Scanning and PDFs still work.', 3500));
+addEventListener('online', () => toast('Back online'));
 
 /* ---------- storage (IndexedDB) ---------- */
 const DB = (() => {
@@ -283,7 +315,9 @@ function slideInd(ind, target, instant) {
   const pr = ind.parentElement, r = target.getBoundingClientRect(), pr0 = pr.getBoundingClientRect();
   if (!r.width) return;
   if (instant) { ind.style.transition = 'none'; requestAnimationFrame(() => requestAnimationFrame(() => ind.style.transition = '')); }
-  ind.style.left = (r.left - pr0.left + pr.scrollLeft) + 'px'; ind.style.width = r.width + 'px';
+  let left = r.left - pr0.left + pr.scrollLeft, w = r.width;
+  if (ind.id === 'navInd') { const nw = Math.min(w - 24, 112); left += (w - nw) / 2; w = nw; }
+  ind.style.left = left + 'px'; ind.style.width = w + 'px';
 }
 function setNav(id) {
   for (const b of ['navHome', 'navProfile']) $('#' + b).setAttribute('aria-current', b === id ? 'page' : 'false');
@@ -291,6 +325,7 @@ function setNav(id) {
 }
 function show(v) {
   const prev = curView;
+  if (v !== 'libraryView' && typeof selecting !== 'undefined' && selecting) { selecting = false; selected.clear(); $('#selBar').hidden = true; }
   for (const id of ['authView', 'libraryView', 'docView', 'profileView']) $('#' + id).hidden = id !== v;
   $('#nav').hidden = !(v === 'libraryView' || v === 'profileView');
   $('#docBar').hidden = v !== 'docView';
@@ -472,6 +507,7 @@ async function signedIn(u, remember) {
   await migrateLegacy();
   appReady = true;
   await showLibrary();
+  if (!me.settings.onboarded) setTimeout(showTour, 500);
   await consumeShared();
 }
 async function signOut() {
@@ -506,7 +542,7 @@ function makePage(src, o = {}) {
 async function writePages(docId, list) {
   for (const p of list) {
     if (!p.blob) p.blob = await toBlob(p.src);
-    await DB.put('pageStore', { id: p.id, docId, blob: p.blob, quad: p.quad, rot: p.rot, filter: p.filter, thumb: p.thumb, sample: p.sample });
+    await DB.put('pageStore', { id: p.id, docId, blob: p.blob, quad: p.quad, rot: p.rot, filter: p.filter, adj: p.adj || null, thumb: p.thumb, sample: p.sample });
     p.dirty = false;
   }
 }
@@ -549,6 +585,9 @@ async function migrateLegacy() {
 let docs = [];
 async function showLibrary() {
   docs = await DB.byIndex('docs', 'userId', me.id);
+  const limit = Date.now() - 30 * 864e5;
+  for (const d of docs.filter(x => x.deletedAt && x.deletedAt < limit)) await deleteDocData(d);
+  docs = docs.filter(x => !(x.deletedAt && x.deletedAt < limit));
   show('libraryView'); renderLibrary();
 }
 function greeting() { const hr = new Date().getHours(); return hr >= 5 && hr < 12 ? 'Good morning' : hr >= 12 && hr < 18 ? 'Good afternoon' : 'Good evening'; }
@@ -559,53 +598,65 @@ function renderLibrary() {
   setAvatar($('#avatarBtn'), me);
   $('#helloDate').textContent = new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' });
   $('#helloName').textContent = `${greeting()}, ${me.name.split(' ')[0]}`;
-  const pc = docs.reduce((a, d) => a + d.pageIds.length, 0);
-  if (animateNext) { countUp($('#stDocsL'), docs.length); countUp($('#stPagesL'), pc); countUp($('#stFoldersL'), me.folders.length); }
-  else { $('#stDocsL').textContent = docs.length; $('#stPagesL').textContent = pc; $('#stFoldersL').textContent = me.folders.length; }
-  if (activeTab !== 'all' && activeTab !== 'starred' && !folderById(activeTab)) activeTab = 'all';
+  const live = docs.filter(d => !d.deletedAt), trashed = docs.filter(d => d.deletedAt);
+  const pc = live.reduce((a, d) => a + d.pageIds.length, 0);
+  if (animateNext) { countUp($('#stDocsL'), live.length); countUp($('#stPagesL'), pc); countUp($('#stFoldersL'), me.folders.length); }
+  else { $('#stDocsL').textContent = live.length; $('#stPagesL').textContent = pc; $('#stFoldersL').textContent = me.folders.length; }
+  if (activeTab === 'trash' ? !trashed.length : activeTab !== 'all' && activeTab !== 'starred' && !folderById(activeTab)) activeTab = 'all';
+  const inTrash = activeTab === 'trash';
   renderTabs();
   const listView = me.settings.libView === 'list';
   $('#vtGrid').setAttribute('aria-pressed', String(!listView)); $('#vtList').setAttribute('aria-pressed', String(listView));
   const q = $('#search').value.trim().toLowerCase(), sort = $('#sort').value;
-  const inTab = d => activeTab === 'all' || (activeTab === 'starred' ? d.starred : d.folderId === activeTab);
+  const inTab = d => inTrash ? !!d.deletedAt : !d.deletedAt && (activeTab === 'all' || (activeTab === 'starred' ? d.starred : d.folderId === activeTab));
   const list = docs.filter(d => inTab(d) && (!q || d.name.toLowerCase().includes(q) || (d.text || '').toLowerCase().includes(q)));
-  list.sort(sort === 'name' ? (a, b) => a.name.localeCompare(b.name) : sort === 'oldest' ? (a, b) => a.createdAt - b.createdAt : sort === 'pages' ? (a, b) => b.pageIds.length - a.pageIds.length : (a, b) => b.updatedAt - a.updatedAt);
+  if (inTrash) list.sort((a, b) => b.deletedAt - a.deletedAt); else list.sort(sort === 'name' ? (a, b) => a.name.localeCompare(b.name) : sort === 'oldest' ? (a, b) => a.createdAt - b.createdAt : sort === 'pages' ? (a, b) => b.pageIds.length - a.pageIds.length : (a, b) => b.updatedAt - a.updatedAt);
   $('#docCount').textContent = list.length;
-  const box = $('#docs'); box.textContent = ''; box.classList.toggle('list', listView);
+  const box = $('#docs'); box.textContent = ''; box.classList.toggle('list', listView); box.classList.toggle('selecting', selecting);
+  for (const id of [...selected]) if (!list.some(d => d.id === id)) selected.delete(id);
+  updateSelBar(inTrash);
+  $('#selectBtn').hidden = !list.length;
   const stag = animateNext; animateNext = false;
   const f = folderById(activeTab);
-  if (!docs.length) box.append(h('div', { class: 'empty' }, emptyArt(), h('h2', { text: 'No documents yet' }), h('p', { text: 'Tap the scan button to photograph a document, or Import to turn photos from your gallery into a PDF.' })));
+  if (inTrash) { const note = h('div', { class: 'trash-note' }, h('span', { text: 'Documents in Trash are deleted for good after 30 days.' })); const empty = h('button', { class: 'btn sm danger', type: 'button' }, 'Empty Trash'); empty.onclick = emptyTrash; note.append(empty); box.append(note); note.style.gridColumn = '1 / -1'; }
+  if (!live.length && !inTrash) box.append(h('div', { class: 'empty' }, emptyArt(), h('h2', { text: 'No documents yet' }), h('p', { text: 'Tap the scan button to photograph a document, or Import to turn photos from your gallery into a PDF.' })));
   else if (!list.length) box.append(h('div', { class: 'empty' }, emptyArt(), h('h2', { text: q ? 'Nothing found' : f ? `“${f.name}” is empty` : 'No starred documents' }),
     h('p', { text: q ? `No document name or scanned text matches “${q}”.` : f ? 'Open a document’s menu (⋯) and choose “Move to folder”, or scan while this folder is selected.' : 'Tap the star under a document to keep it here.' })));
   list.forEach((d, idx) => {
-    const cover = h('button', { class: 'cover', 'aria-label': `Open ${d.name}` });
-    cover.onclick = () => openDoc(d, null, cover);
+    const cover = h('button', { class: 'cover', 'aria-label': selecting ? `Select ${d.name}` : `Open ${d.name}` });
+    cover.onclick = () => { if (longPressed) { longPressed = false; return; } if (selecting) return toggleSel(d, cover.parentElement); if (inTrash) return trashMenu(d); openDoc(d, null, cover); };
+    holdToSelect(cover, d);
     if (d.cover) cover.append(h('img', { src: d.cover, alt: '' })); else cover.append(h('span', { class: 'ph', html: icon('i-pdf') }));
-    if (d.sample) cover.append(h('span', { class: 'badge', text: 'Sample' }));
+    if (d.sample && !inTrash) cover.append(h('span', { class: 'badge', text: 'Sample' }));
+    if (inTrash) cover.append(h('span', { class: 'gone', text: `${Math.max(1, 30 - Math.floor((Date.now() - d.deletedAt) / 864e5))} DAYS LEFT` }));
+    cover.append(h('span', { class: 'sel-check', html: icon('i-check') }));
     const df = folderById(d.folderId);
     if (df && activeTab !== df.id) cover.append(h('span', { class: 'fold' }, h('i', { style: `background:${df.color}` }), df.name));
     cover.append(h('span', { class: 'stack', text: `${d.pageIds.length} p` }));
     const textHit = q && !d.name.toLowerCase().includes(q);
     const star = h('button', { class: 'icon-btn sm star', 'aria-pressed': String(!!d.starred), 'aria-label': d.starred ? `Unstar ${d.name}` : `Star ${d.name}`, html: icon('i-star') });
     star.onclick = async () => { d.starred = !d.starred; star.setAttribute('aria-pressed', String(d.starred)); star.classList.remove('pop'); void star.offsetWidth; star.classList.add('pop'); await DB.put('docs', d); setTimeout(renderLibrary, activeTab === 'starred' ? 350 : 0); };
-    const more = h('button', { class: 'icon-btn sm', 'aria-label': `More options for ${d.name}`, html: icon('i-dots'), onclick: () => docMenu(d) });
-    const sub = textHit ? 'Found in scanned text' : listView ? `${plural(d.pageIds.length, 'page')} · ${fmtDate(d.updatedAt)}${df ? ' · ' + df.name : ''}` : fmtDate(d.updatedAt);
-    box.append(h('div', { class: 'doc-card' + (stag ? ' stagger' : ''), style: `--i:${Math.min(idx, 12)}` }, cover,
+    const more = h('button', { class: 'icon-btn sm', 'aria-label': `More options for ${d.name}`, html: icon('i-dots'), onclick: () => inTrash ? trashMenu(d) : docMenu(d) });
+    if (inTrash) star.style.visibility = 'hidden';
+    const sub = inTrash ? `Deleted ${fmtDate(d.deletedAt)}` : textHit ? 'Found in scanned text' : listView ? `${plural(d.pageIds.length, 'page')} · ${fmtDate(d.updatedAt)}${df ? ' · ' + df.name : ''}` : fmtDate(d.updatedAt);
+    box.append(h('div', { class: 'doc-card' + (stag ? ' stagger' : '') + (selected.has(d.id) ? ' sel' : ''), 'data-id': d.id, style: `--i:${Math.min(idx, 12)}` }, cover,
       h('div', { class: 'doc-meta' }, h('div', { class: 't' }, h('b', { text: d.name }), h('small', { text: sub })), star, more)));
   });
-  $('#camBtn').classList.toggle('pulse', !docs.length);
+  $('#camBtn').classList.toggle('pulse', !live.length);
 }
 function renderTabs() {
   const tabs = $('#tabs'), ind = $('#tabInd');
   tabs.querySelectorAll('.tab').forEach(t => t.remove());
   const mk = (id, label, extra, count) => {
     const t = h('button', { class: 'tab', role: 'tab', 'aria-selected': String(activeTab === id), 'data-id': id }, extra, label, count != null ? h('small', { text: count }) : null);
-    t.onclick = () => { activeTab = id; animateNext = true; renderLibrary(); const sel = $('#tabs .tab[aria-selected="true"]'); if (sel) sel.scrollIntoView({ block: 'nearest', inline: 'center', behavior: reducedMotion() ? 'auto' : 'smooth' }); };
+    t.onclick = () => { if (activeTab !== id) exitSelect(true); activeTab = id; animateNext = true; renderLibrary(); const sel = $('#tabs .tab[aria-selected="true"]'); if (sel) sel.scrollIntoView({ block: 'nearest', inline: 'center', behavior: reducedMotion() ? 'auto' : 'smooth' }); };
     tabs.append(t); return t;
   };
-  mk('all', 'All', null, docs.length);
-  mk('starred', 'Starred', h('span', { html: icon('i-star'), style: 'display:contents' }), docs.filter(d => d.starred).length);
-  for (const f of me.folders) mk(f.id, f.name, h('i', { class: 'dot', style: `background:${f.color}` }), docs.filter(d => d.folderId === f.id).length);
+  const live = docs.filter(d => !d.deletedAt), trashed = docs.length - live.length;
+  mk('all', 'All', null, live.length);
+  mk('starred', 'Starred', h('span', { html: icon('i-star'), style: 'display:contents' }), live.filter(d => d.starred).length);
+  for (const f of me.folders) mk(f.id, f.name, h('i', { class: 'dot', style: `background:${f.color}` }), live.filter(d => d.folderId === f.id).length);
+  if (trashed) mk('trash', 'Trash', h('span', { html: icon('i-del'), style: 'display:contents' }), trashed);
   const add = h('button', { class: 'tab add', html: icon('i-plus') }, 'Folder'); add.onclick = () => newFolder(); tabs.append(add);
   $('#folderMore').hidden = !folderById(activeTab);
   const sel = tabs.querySelector('.tab[aria-selected="true"]');
@@ -673,7 +724,7 @@ function docMenu(d) {
     { label: 'Move to folder', icon: 'i-folder', fn: () => moveToFolder(d) },
     { label: 'Rename', icon: 'i-pen', fn: () => renameDoc(d) },
     { label: 'Duplicate', icon: 'i-copy', fn: () => duplicateDoc(d) },
-    { label: 'Delete', icon: 'i-del', danger: true, fn: () => deleteDoc(d) }
+    { label: 'Move to Trash', icon: 'i-del', danger: true, fn: () => deleteDoc(d) }
   ]);
 }
 async function renameDoc(d) {
@@ -689,13 +740,101 @@ async function duplicateDoc(d) {
   await DB.put('docs', copy); docs.push(copy); renderLibrary(); toast(`Made a copy: ${copy.name}`);
 }
 async function deleteDoc(d) {
-  const ok = await ask({ title: 'Delete this document?', message: `“${d.name}” and its ${plural(d.pageIds.length, 'page')} will be removed from this device. This can’t be undone.`, ok: 'Delete', danger: true });
-  if (!ok) return;
-  await deleteDocData(d); docs = docs.filter(x => x.id !== d.id);
+  haptic(12);
+  d.deletedAt = Date.now(); await DB.put('docs', d);
   if (currentDoc && currentDoc.id === d.id) { currentDoc = null; pages = []; history.back(); }
   else renderLibrary();
-  toast('Document deleted');
+  toast('Moved to Trash', 5000, { label: 'Undo', fn: () => restoreDoc(d) });
 }
+async function restoreDoc(d, quiet) {
+  delete d.deletedAt; await DB.put('docs', d);
+  if (!docs.includes(d)) docs.push(d);
+  if (curView === 'libraryView') renderLibrary();
+  if (!quiet) toast(`Restored “${d.name}”`);
+}
+async function purgeDocs(list) {
+  for (const d of list) await deleteDocData(d);
+  const ids = new Set(list.map(d => d.id)); docs = docs.filter(d => !ids.has(d.id));
+  renderLibrary();
+}
+function trashMenu(d) {
+  showMenu(d.name, [
+    { label: 'Restore', icon: 'i-restore', fn: () => restoreDoc(d) },
+    { label: 'Delete forever', icon: 'i-del', danger: true, fn: async () => {
+      const ok = await ask({ title: 'Delete forever?', message: `“${d.name}” will be removed from this device. This can’t be undone.`, ok: 'Delete forever', danger: true });
+      if (ok) { await purgeDocs([d]); toast('Deleted forever'); } } }
+  ]);
+}
+async function emptyTrash() {
+  const t = docs.filter(d => d.deletedAt);
+  const ok = await ask({ title: 'Empty Trash?', message: `${plural(t.length, 'document')} will be removed from this device for good.`, ok: 'Empty Trash', danger: true });
+  if (!ok) return;
+  await purgeDocs(t); activeTab = 'all'; renderLibrary(); toast('Trash emptied');
+}
+
+/* selection mode */
+let selecting = false, longPressed = false;
+const selected = new Set();
+function holdToSelect(el, d) {
+  let t;
+  el.addEventListener('pointerdown', () => { if (selecting) return; t = setTimeout(() => { longPressed = true; haptic(20); enterSelect(); selected.add(d.id); renderLibrary(); }, 480); });
+  ['pointerup', 'pointerleave', 'pointercancel', 'pointermove'].forEach(ev => el.addEventListener(ev, e => { if (ev === 'pointermove' && Math.abs(e.movementX) + Math.abs(e.movementY) < 4) return; clearTimeout(t); }));
+  el.addEventListener('contextmenu', e => e.preventDefault());
+}
+function enterSelect() { selecting = true; selected.clear(); }
+function exitSelect(silent) { selecting = false; selected.clear(); if (!silent && curView === 'libraryView') renderLibrary(); else updateSelBar(); }
+function toggleSel(d, card) {
+  haptic(6);
+  if (selected.has(d.id)) selected.delete(d.id); else selected.add(d.id);
+  card.classList.toggle('sel', selected.has(d.id));
+  updateSelBar(activeTab === 'trash');
+}
+function updateSelBar(inTrash) {
+  const on = selecting && curView === 'libraryView';
+  $('#selBar').hidden = !on;
+  if (curView === 'libraryView') $('#nav').hidden = on;
+  $('#docs').classList.toggle('selecting', on);
+  $('#selectLbl').textContent = on ? 'Done' : 'Select';
+  if (!on) return;
+  const n = selected.size;
+  $('#selCount').textContent = n ? `${n} selected` : 'Tap to select';
+  $('#selMove').hidden = $('#selMerge').hidden = !!inTrash; $('#selRestore').hidden = !inTrash;
+  $('#selMove').disabled = $('#selDelete').disabled = $('#selRestore').disabled = !n;
+  $('#selMerge').disabled = n < 2;
+}
+const selDocs = () => docs.filter(d => selected.has(d.id));
+$('#selectBtn').onclick = () => { if (selecting) exitSelect(); else { enterSelect(); renderLibrary(); } };
+$('#selCancel').onclick = () => exitSelect();
+$('#selMove').onclick = () => {
+  const list = selDocs(); if (!list.length) return;
+  const set = async f => { for (const d of list) { d.folderId = f ? f.id : null; await DB.put('docs', d); } exitSelect(); toast(f ? `Moved ${plural(list.length, 'document')} to “${f.name}”` : `Removed ${plural(list.length, 'document')} from folders`); };
+  showMenu(`Move ${plural(list.length, 'document')}`, [
+    ...me.folders.map(f => ({ label: f.name, dot: f.color, fn: () => set(f) })),
+    { label: 'No folder', icon: 'i-page', fn: () => set(null) },
+    { label: 'New folder…', icon: 'i-plus', fn: () => newFolder(set) }
+  ]);
+};
+$('#selMerge').onclick = async () => {
+  const list = selDocs(); if (list.length < 2) return;
+  const order = [...selected].map(id => list.find(d => d.id === id)).filter(Boolean);
+  const r = await ask({ title: `Merge ${plural(order.length, 'document')}?`, message: 'The pages are combined in the order you selected them. Your original documents stay as they are.', fields: [{ label: 'Name of the new document', value: `${order[0].name} (merged)`, max: 120 }], ok: 'Merge', validate: v => v[0].trim() ? '' : 'Enter a name.' });
+  if (!r) return;
+  const nd = { id: newId(), userId: me.id, name: r[0].trim(), createdAt: Date.now(), updatedAt: Date.now(), pageIds: [], starred: false, text: order.map(d => d.text || '').filter(Boolean).join('\n\n'), cover: order[0].cover, folderId: order[0].folderId || null, sample: false };
+  for (const d of order) for (const pid of d.pageIds) { const rec = await DB.get('pageStore', pid); if (!rec) continue; const c = { ...rec, id: newId(), docId: nd.id, sample: false }; await DB.put('pageStore', c); nd.pageIds.push(c.id); }
+  await DB.put('docs', nd); docs.push(nd); exitSelect(true); animateNext = true; renderLibrary(); haptic(15);
+  toast(`Merged into “${nd.name}” · ${plural(nd.pageIds.length, 'page')}`, 4000, { label: 'Open', fn: () => openDoc(nd) });
+};
+$('#selDelete').onclick = async () => {
+  const list = selDocs(); if (!list.length) return;
+  if (activeTab === 'trash') {
+    const ok = await ask({ title: `Delete ${plural(list.length, 'document')} forever?`, message: 'They will be removed from this device. This can’t be undone.', ok: 'Delete forever', danger: true });
+    if (!ok) return; exitSelect(true); await purgeDocs(list); toast('Deleted forever'); return;
+  }
+  for (const d of list) { d.deletedAt = Date.now(); await DB.put('docs', d); }
+  exitSelect(); haptic(12);
+  toast(`Moved ${plural(list.length, 'document')} to Trash`, 5000, { label: 'Undo', fn: async () => { for (const d of list) await restoreDoc(d, true); renderLibrary(); } });
+};
+$('#selRestore').onclick = async () => { const list = selDocs(); for (const d of list) await restoreDoc(d, true); exitSelect(); toast(`Restored ${plural(list.length, 'document')}`); };
 
 /* ---------- document view ---------- */
 let currentDoc = null, pages = [], saving = Promise.resolve(), saveT;
@@ -724,7 +863,7 @@ async function openDoc(d, then, fromEl) {
     const r = await DB.get('pageStore', id); if (!r) continue;
     try {
       const src = await canvasFromBlob(r.blob);
-      const p = { id: r.id, src, small: I.downscale(src, SMALL), blob: r.blob, quad: r.quad, rot: r.rot || 0, filter: r.filter || 'magic', sample: !!r.sample, thumb: r.thumb, dirty: false };
+      const p = { id: r.id, src, small: I.downscale(src, SMALL), blob: r.blob, quad: r.quad, rot: r.rot || 0, filter: r.filter || 'magic', adj: r.adj || null, sample: !!r.sample, thumb: r.thumb, dirty: false };
       if (!p.thumb) { makeThumb(p); p.dirty = true; }
       pages.push(p);
     } catch (e) {}
@@ -775,7 +914,7 @@ $('#docMore').onclick = () => currentDoc && showMenu(currentDoc.name, [
   { label: 'Move to folder', icon: 'i-folder', fn: () => moveToFolder(currentDoc) },
   { label: 'Extract text', icon: 'i-text', fn: openOcr },
   { label: 'Save pages as images', icon: 'i-imgs', fn: savePagesAsImages },
-  { label: 'Delete document', icon: 'i-del', danger: true, fn: () => deleteDoc(currentDoc) }
+  { label: 'Move to Trash', icon: 'i-del', danger: true, fn: () => deleteDoc(currentDoc) }
 ]);
 async function savePagesAsImages() {
   if (!pages.length) return;
@@ -806,15 +945,8 @@ function renderGrid() {
       if (reducedMotion() || !im.animate) return done();
       im.animate([{ transform: 'rotate(0)' }, { transform: 'rotate(90deg) scale(.8)' }], { duration: 280, easing: 'cubic-bezier(.16,1,.3,1)', fill: 'forwards' }).onfinish = done;
     };
-    const db = h('button', { class: 'icon-btn sm del', html: icon('i-del'), 'aria-label': `Delete page ${i + 1}` });
-    db.onclick = () => {
-      const card = db.closest('.card-p'); card.classList.add('leaving');
-      setTimeout(() => {
-        const idx = pages.indexOf(p); if (idx < 0) return;
-        pages.splice(idx, 1); changed();
-        toast('Page deleted', 4500, { label: 'Undo', fn: () => { pages.splice(Math.min(idx, pages.length), 0, p); p.dirty = true; p.fresh = true; changed(); } });
-      }, reducedMotion() ? 0 : 240);
-    };
+    const db = h('button', { class: 'icon-btn sm', html: icon('i-dots'), 'aria-label': `More options for page ${i + 1}` });
+    db.onclick = () => pageMenu(p, db.closest('.card-p'));
     const cls = 'card-p' + (p.fresh ? ' pop' : stag ? ' stagger' : ''); p.fresh = false;
     grid.append(h('div', { class: cls, style: `--i:${Math.min(i, 12)}`, 'data-id': p.id }, th,
       h('div', { class: 'meta' }, h('span', { class: 'num', text: String(i + 1).padStart(2, '0') }), h('span', { class: 'ftag', text: SHORT[p.filter] }), rb, db)));
@@ -822,6 +954,27 @@ function renderGrid() {
   for (let k = 0; k < pendingScans; k++) grid.append(h('div', { class: 'card-p scanning-card', 'aria-hidden': 'true' }, h('div', { class: 'thumb scanning' }, h('span', { class: 'beam' })), h('div', { class: 'meta' }, h('span', { class: 'ftag', text: k ? 'Waiting…' : 'Scanning…' }))));
   if (pages.length) { const add = h('button', { class: 'add-tile', html: icon('i-plus') }, h('span', { text: 'Add pages' })); add.onclick = () => $('#galInput').click(); grid.append(add); }
   updateDocHeader();
+}
+function deletePage(p, card) {
+  haptic(12);
+  if (card) card.classList.add('leaving');
+  setTimeout(() => {
+    const idx = pages.indexOf(p); if (idx < 0) return;
+    pages.splice(idx, 1); changed();
+    toast('Page deleted', 4500, { label: 'Undo', fn: () => { pages.splice(Math.min(idx, pages.length), 0, p); p.dirty = true; p.fresh = true; changed(); } });
+  }, card && !reducedMotion() ? 240 : 0);
+}
+function pageMenu(p, card) {
+  const i = pages.indexOf(p);
+  const move = to => { pages.splice(pages.indexOf(p), 1); pages.splice(to, 0, p); p.fresh = true; changed(); };
+  showMenu(`Page ${i + 1}`, [
+    { label: 'Crop & enhance', icon: 'i-crop', fn: () => openEditor(p) },
+    { label: 'Duplicate page', icon: 'i-copy', fn: () => { const c = { ...p, id: newId(), dirty: true, fresh: true }; pages.splice(pages.indexOf(p) + 1, 0, c); changed(); toast('Page duplicated'); } },
+    i > 0 ? { label: 'Move to first', icon: 'i-upload', fn: () => move(0) } : null,
+    i < pages.length - 1 ? { label: 'Move to last', icon: 'i-down', fn: () => move(pages.length - 1) } : null,
+    { label: 'Save as image', icon: 'i-imgs', fn: async () => { const b = await toBlob(I.render(p, p.src, 2400), 'image/jpeg', .9); downloadBlob(b, `${safeName(currentDoc.name)} - page ${pages.indexOf(p) + 1}.jpg`); } },
+    { label: 'Delete page', icon: 'i-del', danger: true, fn: () => deletePage(p, card) }
+  ].filter(Boolean));
 }
 if (window.Sortable) Sortable.create(grid, {
   animation: 160, draggable: '.card-p', filter: '.icon-btn', preventOnFilter: false,
@@ -850,7 +1003,7 @@ async function addFiles(files, docPrefix = 'Scan') {
   scheduleSave();
   toast(failed ? `${plural(failed, 'file')} couldn’t be opened. Try JPG or PNG (some HEIC photos aren’t supported by this browser).` : `Added ${plural(files.length - failed, 'page')}`, failed ? 5000 : 1800);
 }
-$('#camBtn').onclick = () => $('#camInput').click();
+$('#camBtn').onclick = () => { haptic(); $('#camInput').click(); };
 $('#dbCam').onclick = () => $('#camInput').click();
 $('#galBtn').onclick = () => $('#galInput').click();
 for (const id of ['#camInput', '#galInput']) $(id).addEventListener('change', e => { const f = [...e.target.files]; e.target.value = ''; addFiles(f); });
@@ -876,7 +1029,8 @@ const ed = { page: null, quad: null, rot: 0, filter: 'magic', step: 'crop', drag
 const stage = $('#stage'), frame = $('#cropFrame'), edCanvas = $('#edCanvas'), svg = $('#edSvg'), loupe = $('#loupe'), preview = $('#edPreview');
 const NS = 'http://www.w3.org/2000/svg';
 function openEditor(p) {
-  Object.assign(ed, { page: p, quad: p.quad.map(c => c.slice()), rot: p.rot, filter: p.filter, step: 'crop' });
+  Object.assign(ed, { page: p, quad: p.quad.map(c => c.slice()), rot: p.rot, filter: p.filter, adj: { b: 0, c: 0, ...(p.adj || {}) }, step: 'crop' });
+  syncAdj();
   edCanvas.width = p.small.width; edCanvas.height = p.small.height;
   edCanvas.getContext('2d').drawImage(p.small, 0, 0);
   svg.setAttribute('viewBox', `0 0 ${p.src.width} ${p.src.height}`);
@@ -940,7 +1094,7 @@ async function renderPreview() {
   const token = ++previewToken;
   $('#edBusy').hidden = false; await tick(); await tick();
   if (token !== previewToken || !ed.page) return;
-  const c = I.render(ed.page, ed.page.small, 1000, { quad: ed.quad, rot: ed.rot, filter: ed.filter });
+  const c = I.render(ed.page, ed.page.small, 1000, { quad: ed.quad, rot: ed.rot, filter: ed.filter, adj: ed.adj });
   preview.width = c.width; preview.height = c.height; preview.getContext('2d').drawImage(c, 0, 0);
   fitPreview(); $('#edBusy').hidden = true;
 }
@@ -974,7 +1128,7 @@ function setStep(step) {
 }
 $('#edNext').onclick = () => {
   if (ed.step === 'crop') return setStep('enhance');
-  const p = ed.page; p.quad = ed.quad; p.rot = ed.rot; p.filter = ed.filter; p.dirty = true;
+  const p = ed.page; p.quad = ed.quad; p.rot = ed.rot; p.filter = ed.filter; p.adj = ed.adj.b || ed.adj.c ? { ...ed.adj } : null; p.dirty = true; haptic();
   makeThumb(p); closeEditor(); changed();
 };
 $('#edBack').onclick = () => setStep('crop');
@@ -985,9 +1139,20 @@ $('#edRotL').onclick = () => { ed.rot = (ed.rot + 270) % 360; buildChips(); rend
 $('#edRotR').onclick = () => { ed.rot = (ed.rot + 90) % 360; buildChips(); renderPreview(); };
 $('#edAll').onclick = async () => {
   toast('Applying to all pages…', 0); await tick();
-  for (const p of pages) if (p !== ed.page && p.filter !== ed.filter) { p.filter = ed.filter; p.dirty = true; makeThumb(p); }
-  changed(); toast(`${FNAME[ed.filter]} applied to all pages`);
+  const adj = ed.adj.b || ed.adj.c ? { ...ed.adj } : null;
+  for (const p of pages) if (p !== ed.page) { p.filter = ed.filter; p.adj = adj; p.dirty = true; makeThumb(p); }
+  changed(); toast(`${FNAME[ed.filter]}${adj ? ' and adjustments' : ''} applied to all pages`);
 };
+function syncAdj() {
+  $('#adjB').value = ed.adj.b; $('#adjC').value = ed.adj.c;
+  $('#adjBv').textContent = (ed.adj.b > 0 ? '+' : '') + ed.adj.b; $('#adjCv').textContent = (ed.adj.c > 0 ? '+' : '') + ed.adj.c;
+}
+let adjT;
+for (const [id, k] of [['#adjB', 'b'], ['#adjC', 'c']]) $(id).addEventListener('input', e => {
+  ed.adj[k] = +e.target.value; syncAdj();
+  clearTimeout(adjT); adjT = setTimeout(renderPreview, 90);
+});
+$('#edReset').onclick = () => { ed.adj = { b: 0, c: 0 }; syncAdj(); renderPreview(); };
 addEventListener('resize', () => { if (!ed.page) return; ed.step === 'crop' ? fitCrop() : fitPreview(); });
 
 /* ---------- PDF export ---------- */
@@ -997,13 +1162,14 @@ const canShareFiles = (() => { try { return !!(navigator.canShare && navigator.c
 $('#doShare').hidden = !canShareFiles;
 function syncSheet() {
   const s = me.settings;
-  for (const k of ['size', 'orient', 'margin', 'quality', 'sigWhere', 'sigPos']) { const el = document.querySelector(`input[name="${k}"][value="${s[k]}"]`); if (el) el.checked = true; }
-  $('#segOrient').classList.toggle('off', s.size === 'fit');
+  for (const k of ['size', 'orient', 'margin', 'quality', 'sigWhere', 'sigPos', 'perSheet']) { const el = document.querySelector(`input[name="${k}"][value="${s[k]}"]`); if (el) el.checked = true; }
+  $('#segOrient').classList.toggle('off', s.size === 'fit' && +s.perSheet === 1);
   const hasSig = !!me.signature;
   $('#segSig').classList.toggle('off', !hasSig); $('#segSigPos').classList.toggle('off', !hasSig || s.sigWhere === 'none');
   $('#sigNone').hidden = hasSig;
   $('#pageNums').checked = !!s.pageNumbers;
-  $('#sheetSub').textContent = `${plural(pages.length, 'page')} · ${s.size === 'fit' ? 'page sized to each image' : s.size.toUpperCase()}`;
+  const per = +s.perSheet || 1, sh = Math.ceil(pages.length / per);
+  $('#sheetSub').textContent = `${plural(pages.length, 'page')}${per > 1 ? ` on ${plural(sh, 'sheet')}` : ''} · ${s.size === 'fit' && per === 1 ? 'page sized to each image' : (s.size === 'fit' ? 'A4' : s.size.toUpperCase())}`;
 }
 $$('#sheet .seg input').forEach(i => i.addEventListener('change', () => { me.settings[i.name] = i.value; saveMe(); syncSheet(); }));
 $('#pageNums').onchange = e => { me.settings.pageNumbers = e.target.checked; saveMe(); };
@@ -1022,31 +1188,41 @@ function setStatus(msg, err, ok) {
   if (ok) s.prepend(h('span', { class: 'done-check', html: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="m7 12.5 3.2 3.2L17 9"/></svg>' }));
 }
 let built = null;
-const exportKey = () => JSON.stringify([me.settings, $('#fname').value.trim(), $('#wmText').value, $('#pdfPw').value, (me.signature || '').length, pages.map(p => [p.id, p.quad, p.rot, p.filter])]);
+const exportKey = () => JSON.stringify([me.settings, $('#fname').value.trim(), $('#wmText').value, $('#pdfPw').value, (me.signature || '').length, pages.map(p => [p.id, p.quad, p.rot, p.filter, p.adj])]);
 async function buildPdf() {
   const key = exportKey();
   if (built && built.key === key) return built;
-  const s = me.settings, { jsPDF } = window.jspdf, [maxDim, q] = QUAL[s.quality], m = +s.margin;
-  const wm = $('#wmText').value.trim(), pw = $('#pdfPw').value, n = pages.length;
+  const s = me.settings, { jsPDF } = window.jspdf, [maxDim0, q] = QUAL[s.quality], m = +s.margin;
+  const per = +s.perSheet || 1, maxDim = per === 1 ? maxDim0 : Math.round(maxDim0 * (per === 2 ? .75 : .6));
+  const wm = $('#wmText').value.trim(), pw = $('#pdfPw').value, n = pages.length, sheets = Math.ceil(n / per);
   const sig = me.signature && s.sigWhere !== 'none' ? me.signature : null;
+  const cols = per === 4 ? 2 : 1, rows = per === 1 ? 1 : 2, gap = per === 1 ? 0 : 16;
   let doc;
-  for (let i = 0; i < n; i++) {
-    setStatus(`Building page ${i + 1} of ${n}…`); $('#expProg').hidden = false; $('#expBar').style.width = Math.round((i + .5) / n * 100) + '%'; await tick();
-    const p = pages[i], c = I.render(p, p.src, maxDim), iw = c.width, ih = c.height;
-    let pw0, ph;
-    if (s.size === 'fit') { pw0 = 595.28; ph = (pw0 - 2 * m) * ih / iw + 2 * m; }
-    else {
-      [pw0, ph] = SIZES[s.size];
-      if (s.orient === 'landscape' || (s.orient === 'auto' && iw > ih)) [pw0, ph] = [ph, pw0];
+  for (let si = 0; si < sheets; si++) {
+    const group = pages.slice(si * per, si * per + per), imgs = [];
+    for (let k = 0; k < group.length; k++) {
+      const idx = si * per + k;
+      setStatus(`Building page ${idx + 1} of ${n}…`); $('#expProg').hidden = false; $('#expBar').style.width = Math.round((idx + .5) / n * 100) + '%'; await tick();
+      imgs.push(I.render(group[k], group[k].src, maxDim));
     }
-    const sc = Math.min((pw0 - 2 * m) / iw, (ph - 2 * m) / ih), dw = iw * sc, dh = ih * sc;
+    let pw0, ph;
+    if (per === 1) {
+      const c = imgs[0];
+      if (s.size === 'fit') { pw0 = 595.28; ph = (pw0 - 2 * m) * c.height / c.width + 2 * m; }
+      else { [pw0, ph] = SIZES[s.size]; if (s.orient === 'landscape' || (s.orient === 'auto' && c.width > c.height)) [pw0, ph] = [ph, pw0]; }
+    } else { [pw0, ph] = SIZES[s.size === 'fit' ? 'a4' : s.size]; if (s.orient === 'landscape') [pw0, ph] = [ph, pw0]; }
+    const inner = per === 1 ? m : Math.max(m, 30), foot = s.pageNumbers && per > 1 ? 12 : 0;
+    const cw = (pw0 - 2 * inner - gap * (cols - 1)) / cols, ch = (ph - 2 * inner - foot - gap * (rows - 1)) / rows;
     const orientation = pw0 > ph ? 'l' : 'p';
     if (!doc) {
       const opts = { unit: 'pt', format: [pw0, ph], orientation, compress: true };
       if (pw) opts.encryption = { userPassword: pw, ownerPassword: pw, userPermissions: ['print', 'modify', 'copy', 'annot-forms'] };
       doc = new jsPDF(opts);
     } else doc.addPage([pw0, ph], orientation);
-    doc.addImage(c.toDataURL('image/jpeg', q), 'JPEG', (pw0 - dw) / 2, (ph - dh) / 2, dw, dh, undefined, 'FAST');
+    imgs.forEach((c, k) => {
+      const col = k % cols, row = Math.floor(k / cols), sc = Math.min(cw / c.width, ch / c.height), dw = c.width * sc, dh = c.height * sc;
+      doc.addImage(c.toDataURL('image/jpeg', q), 'JPEG', inner + col * (cw + gap) + (cw - dw) / 2, inner + row * (ch + gap) + (ch - dh) / 2, dw, dh, undefined, 'FAST');
+    });
     if (wm) {
       const fs = Math.min(pw0, ph) / Math.max(4, wm.length * .62);
       doc.saveGraphicsState();
@@ -1056,12 +1232,11 @@ async function buildPdf() {
       doc.text(wm, pw0 / 2 - (w / 2) * Math.cos(a) + fs * .25, ph / 2 + (w / 2) * Math.sin(a) + fs * .25, { angle: 45 });
       doc.restoreGraphicsState();
     }
-    if (s.pageNumbers) { doc.setFont('helvetica', 'normal'); doc.setFontSize(9); doc.setTextColor(110, 116, 140); doc.text(`${i + 1} / ${n}`, pw0 / 2, ph - Math.max(12, m * .45), { align: 'center' }); }
-    if (sig && (s.sigWhere === 'every' || i === n - 1)) {
-      const sw = Math.min(pw0 * .3, 170), sh = sw * (me.sigH || 1) / (me.sigW || 3), edge = Math.max(m, 26);
+    if (s.pageNumbers) { doc.setFont('helvetica', 'normal'); doc.setFontSize(9); doc.setTextColor(110, 116, 140); doc.text(`${si + 1} / ${sheets}`, pw0 / 2, ph - Math.max(12, inner * .45), { align: 'center' }); }
+    if (sig && (s.sigWhere === 'every' || si === sheets - 1)) {
+      const sw = Math.min(pw0 * .3, 170), sh = sw * (me.sigH || 1) / (me.sigW || 3), edge = Math.max(inner, 26);
       const x = s.sigPos === 'bl' ? edge : s.sigPos === 'bc' ? (pw0 - sw) / 2 : pw0 - edge - sw;
-      const y = ph - edge - sh - (s.pageNumbers ? 10 : 0);
-      doc.addImage(sig, 'PNG', x, y, sw, sh);
+      doc.addImage(sig, 'PNG', x, ph - edge - sh - (s.pageNumbers ? 10 : 0), sw, sh);
     }
   }
   const title = safeName($('#fname').value || currentDoc.name);
@@ -1085,7 +1260,7 @@ async function runExport(mode) {
         else if (!wasReady) setStatus(`PDF ready (${mb} MB). Tap Share again to send it.`);
         else setStatus('This device couldn’t share the file. Use Save PDF instead.', true);
       }
-    } else { downloadBlob(file, file.name); setStatus(`Saved ${info}. Check your Downloads folder.`, false, true); }
+    } else { downloadBlob(file, file.name); setStatus(`Saved ${info}. Check your Downloads folder.`, false, true); haptic(15); }
   } catch (e) {
     console.error(e);
     setStatus('Something went wrong while building the PDF. Try Balanced or Compact quality.', true);
@@ -1106,7 +1281,7 @@ function openOcr() {
   const has = !!(currentDoc.text || '').trim();
   $('#ocrOut').hidden = !has; $('#ocrText').value = currentDoc.text || '';
   $('#ocrCopy').hidden = $('#ocrSave').hidden = !has;
-  $('#ocrStart').lastChild.textContent = has ? 'Extract text again' : 'Extract text from all pages';
+  $('#ocrStartLbl').textContent = has ? 'Extract text again' : 'Extract text from all pages';
   $('#ocrProg').hidden = true; $('#ocrMsg').textContent = '';
   openSheet('#ocrSheet');
 }
@@ -1161,8 +1336,9 @@ async function openProfile(focus) {
   const th = document.querySelector(`input[name="theme"][value="${s.theme}"]`); if (th) th.checked = true;
   $('#bioRow').hidden = !(await bioAvailable); $('#setBio').checked = !!me.credId;
   $('#backupMsg').textContent = '';
+  $('#appVersion').textContent = `${APP_VERSION} · ${standalone ? 'Installed app' : 'Web app'}`;
   refreshSig(); $('#setReduce').checked = !!s.reduceMotion; renderBadges();
-  const all = await DB.byIndex('docs', 'userId', me.id);
+  const all = (await DB.byIndex('docs', 'userId', me.id)).filter(d => !d.deletedAt);
   countUp($('#stDocs'), all.length); countUp($('#stPages'), all.reduce((a, d) => a + d.pageIds.length, 0));
   syncSecurity();
   try { const est = await navigator.storage.estimate(); $('#stSpace').textContent = fmtBytes(est.usage || 0); } catch (e) { $('#stSpace').textContent = '–'; }
@@ -1315,7 +1491,8 @@ $('#backupBtn').onclick = async () => {
     const out = { app: 'stackscan', version: 2, exportedAt: new Date().toISOString(), profile: { name: me.name, email: me.email, avatar: me.avatar, signature: me.signature, sigW: me.sigW, sigH: me.sigH, settings: me.settings }, docs: [] };
     for (const d of await DB.byIndex('docs', 'userId', me.id)) {
       const pg = [];
-      for (const id of d.pageIds) { const r = await DB.get('pageStore', id); if (r) pg.push({ image: await blobToDataURL(r.blob), quad: r.quad, rot: r.rot, filter: r.filter, thumb: r.thumb, sample: r.sample }); }
+      for (const id of d.pageIds) { const r = await DB.get('pageStore', id); if (r) pg.push({ image: await blobToDataURL(r.blob), quad: r.quad, rot: r.rot, filter: r.filter, adj: r.adj || null, thumb: r.thumb, sample: r.sample }); }
+      if (d.deletedAt) continue;
       out.docs.push({ name: d.name, createdAt: d.createdAt, updatedAt: d.updatedAt, starred: d.starred, text: d.text, sample: d.sample, pages: pg });
     }
     const blob = new Blob([JSON.stringify(out)], { type: 'application/json' });
@@ -1336,7 +1513,7 @@ $('#restoreInput').onchange = async e => {
       for (const bp of bd.pages || []) {
         if (typeof bp.image !== 'string' || !bp.image.startsWith('data:image/')) continue;
         const blob = await (await fetch(bp.image)).blob();
-        const rec = { id: newId(), docId: d.id, blob, quad: bp.quad, rot: +bp.rot || 0, filter: FNAME[bp.filter] ? bp.filter : 'magic', thumb: typeof bp.thumb === 'string' && bp.thumb.startsWith('data:image/') ? bp.thumb : null, sample: !!bp.sample };
+        const rec = { id: newId(), docId: d.id, blob, quad: bp.quad, rot: +bp.rot || 0, filter: FNAME[bp.filter] ? bp.filter : 'magic', adj: bp.adj && typeof bp.adj === 'object' ? { b: +bp.adj.b || 0, c: +bp.adj.c || 0 } : null, thumb: typeof bp.thumb === 'string' && bp.thumb.startsWith('data:image/') ? bp.thumb : null, sample: !!bp.sample };
         if (!Array.isArray(rec.quad) || rec.quad.length !== 4) { const c = await canvasFromBlob(blob); rec.quad = I.fullQuad(c); }
         await DB.put('pageStore', rec); d.pageIds.push(rec.id); if (!d.cover) d.cover = rec.thumb;
       }
@@ -1348,10 +1525,37 @@ $('#restoreInput').onchange = async e => {
   } catch (err) { msg.className = 'status err'; msg.textContent = 'That file isn’t a Stackscan backup, or it’s damaged.'; }
 };
 
+/* ---------- welcome tour ---------- */
+let tourIdx = 0;
+function showTour() {
+  tourIdx = 0; $('#onboard').hidden = false; setTour(0);
+}
+function setTour(i) {
+  tourIdx = i;
+  $('#obTrack').style.transform = `translateX(${-100 * i}%)`;
+  $$('#obTrack .ob-slide').forEach((sl, k) => sl.classList.toggle('on', k === i));
+  $$('#obDots i').forEach((d, k) => d.classList.toggle('on', k === i));
+  $('#obNext').textContent = i === 2 ? 'Get started' : 'Next';
+}
+async function endTour() {
+  $('#onboard').hidden = true;
+  if (me && !me.settings.onboarded) { me.settings.onboarded = true; await saveMe(); }
+}
+$('#obNext').onclick = () => { haptic(); tourIdx < 2 ? setTour(tourIdx + 1) : endTour(); };
+$('#obSkip').onclick = endTour;
+(() => {
+  let x0 = null;
+  $('#obTrack').addEventListener('pointerdown', e => { x0 = e.clientX; });
+  $('#obTrack').addEventListener('pointerup', e => { if (x0 == null) return; const dx = e.clientX - x0; x0 = null; if (dx < -40 && tourIdx < 2) setTour(tourIdx + 1); else if (dx > 40 && tourIdx > 0) setTour(tourIdx - 1); });
+})();
+$('#tourBtn').onclick = showTour;
+
 /* ---------- navigation (system back button) ---------- */
 addEventListener('popstate', () => {
   if (!me || isLocked) { navPush(); return; }
   const overlayOpen = !$('#editor').hidden || !$('#sheet').hidden || !$('#ocrSheet').hidden || !$('#sigSheet').hidden || !$('#menu').hidden || !$('#modal').hidden;
+  if (!$('#onboard').hidden) { endTour(); navPush(); return; }
+  if (selecting && curView === 'libraryView') { exitSelect(); navPush(); return; }
   if (overlayOpen) { closeOverlays(); navPush(); return; }
   if (curView === 'docView') leaveDoc();
   else if (curView === 'profileView') { if (currentDoc) { show('docView'); renderGrid(); } else showLibrary(); }
@@ -1375,7 +1579,16 @@ $('#installBtn').onclick = async () => {
   else $('#iosHint').hidden = false;
 };
 $('#iosHintClose').onclick = () => $('#iosHint').hidden = true;
-if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});
+if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+  const hadController = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.register('sw.js').then(reg => {
+    reg.addEventListener('updatefound', () => {
+      const w = reg.installing;
+      if (w) w.addEventListener('statechange', () => { if (w.state === 'activated' && hadController) toast('A new version of Stackscan is ready.', 0, { label: 'Reload', fn: () => location.reload() }); });
+    });
+    setInterval(() => reg.update().catch(() => {}), 60 * 60 * 1000);
+  }).catch(() => {});
+}
 
 /* ---------- start ---------- */
 (async function boot() {
